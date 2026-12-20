@@ -23,6 +23,7 @@ import {
 } from './care.js';
 import { VACCINES, vaccineSchedule, nextVaccines, vaccineDoseId } from './vaccines.js';
 import { onThisDay, monthlySequence } from './memories.js';
+import { NAME_GENDERS, NAME_FILTERS, NAME_STATUS, toHiragana, isKanaReading, fullName, sortNames, filterNames, sameReadings, nameSummary } from './names.js';
 import {
   NUTRITION_STAGES, nutritionStageOf, ENERGY_BASE, ENERGY_EXTRA, ENERGY_EXAMPLES, NUTRIENTS, nutrientAmount,
   FOOD_GROUPS, foodGroupServings, MEAL_PLAN, STAGE_TIPS, FOOD_CAUTIONS, NUTRITION_SOURCES,
@@ -45,7 +46,8 @@ const ui = {
   timelineFilter: 'all',
   momView: 'records', // records | tools | food
   nutritionStage: null, // 食事・栄養で表示する時期（null なら妊娠週数から自動）
-  listsView: 'plan', // plan | gear | prep
+  listsView: 'plan', // plan | gear | prep | names
+  nameFilter: 'all',
   gearPhase: 'before',
   momOwner: null, // ママタブで表示する人（null: 自動 / 'me' / ユーザー ID）
   editing: null, // { type, id } 計測記録の編集中
@@ -66,6 +68,7 @@ const dialogs = {
   vx: document.getElementById('vx-dialog'),
   slideshow: document.getElementById('slideshow'),
   gear: document.getElementById('gear-dialog'),
+  name: document.getElementById('name-dialog'),
   onboarding: document.getElementById('onboarding'),
   children: document.getElementById('children'),
   viewer: document.getElementById('viewer'),
@@ -2058,8 +2061,9 @@ function renderLists() {
   const bagKeys = HOSPITAL_BAG.flatMap((g) => g.items.map((i) => `bag:${i}`));
   const procKeys = PROCEDURES.flatMap((g) => g.items.map((i) => `proc:${i.title}`));
 
-  const head = segmented('listsView', ui.listsView, [['plan', '予定・予防接種'], ['gear', 'ベビー用品'], ['prep', '入院・手続き']]);
+  const head = segmented('listsView', ui.listsView, [['plan', '予定・予防接種'], ['gear', 'ベビー用品'], ['prep', '入院・手続き'], ['names', '名前']]);
   if (ui.listsView === 'gear') return head + renderGear();
+  if (ui.listsView === 'names') return head + renderNames();
   if (ui.listsView !== 'prep') return head + renderSchedule() + renderVaccines();
   return `${head}
     <section class="card">
@@ -2189,6 +2193,131 @@ gearForm.addEventListener('submit', (e) => {
   persist();
   dialogs.gear.close();
   ui.gearPhase = gearCategory(gearForm.category.value).phase;
+  render();
+  toast('保存しました');
+});
+
+// ---------- 名前の候補 ----------
+
+const nameGenderLabel = Object.fromEntries(NAME_GENDERS);
+const nameStatusLabel = Object.fromEntries(NAME_STATUS);
+
+function renderNames() {
+  const c = child();
+  const all = mine(state.names);
+  const likes = new Map();
+  for (const r of state.reactions) if (r.targetType === 'name') likes.set(r.targetId, (likes.get(r.targetId) || 0) + 1);
+  const list = sortNames(filterNames(all, ui.nameFilter), likes);
+  const sum = nameSummary(all);
+  const dupes = sameReadings(all);
+  const surname = c.surname || '';
+
+  const item = (n) => {
+    const reading = toHiragana(n.reading);
+    const fullReading = reading && surname && c.surnameReading ? `${c.surnameReading} ${reading}` : reading;
+    const isChildName = n.status === 'decided' && c.name === n.kanji;
+    return `<li class="name-item name-${esc(n.status || 'candidate')}">
+      <div class="name-head">
+        <button class="name-main linkish-plain" data-action="edit-name" data-id="${esc(n.id)}" aria-label="${esc(n.kanji)}を${canEdit() ? '編集' : '見る'}">
+          ${reading ? `<span class="name-reading">${esc(fullReading)}</span>` : ''}
+          <span class="name-kanji">${surname ? `<span class="name-surname">${esc(surname)}</span>` : ''}${esc(n.kanji)}</span>
+        </button>
+        <div class="name-meta">
+          <span class="name-chip">${nameStatusLabel[n.status] || '候補'}</span>
+          ${n.gender ? `<span class="name-gender">${nameGenderLabel[n.gender] || ''}</span>` : ''}
+          ${n.rating ? stars(n.rating) : ''}
+        </div>
+      </div>
+      ${dupes.has(reading) ? `<p class="small muted">同じ読みの候補が ${dupes.get(reading)} 件あります</p>` : ''}
+      ${n.meaning ? `<p class="name-meaning pre">${esc(n.meaning)}</p>` : ''}
+      ${n.proposer || n.note ? `<p class="small muted pre">${[n.proposer ? `提案: ${esc(n.proposer)}` : '', n.note ? esc(n.note) : ''].filter(Boolean).join('｜')}</p>` : ''}
+      ${n.status === 'decided' && !isChildName ? `<button class="btn ghost small edit-only" data-action="use-name" data-id="${esc(n.id)}">${icon('baby')}赤ちゃんの呼び名をこの名前にする</button>` : ''}
+      ${socialBar('name', n.id)}
+    </li>`;
+  };
+
+  return `
+    <section class="card names-summary">
+      <h2>${icon('sparkle')}名前の候補</h2>
+      <div class="stats">
+        <div><span>候補</span><strong>${sum.total}</strong></div>
+        <div><span>有力</span><strong>${sum.favorite}</strong></div>
+        <div><span>決定</span><strong class="name-decided">${sum.decided.length ? esc(sum.decided.map((n) => n.kanji).join('・')) : '-'}</strong></div>
+      </div>
+      <form data-form="surname" class="surname-form">
+        <label>名字<input name="surname" maxlength="20" value="${esc(surname)}" placeholder="例: 田中" autocomplete="family-name" ${canEdit() ? '' : 'disabled'}></label>
+        <label>よみ<input name="surnameReading" maxlength="30" value="${esc(c.surnameReading || '')}" placeholder="たなか" ${canEdit() ? '' : 'disabled'}></label>
+        <button class="btn ghost small edit-only">保存</button>
+      </form>
+      <p class="muted small">思いついた名前を書きとめて、読み・漢字・込めた思いを並べて比べられます。名字を入れるとフルネームで表示します。${account() ? '家族グループでは全員で見られ、リアクションやコメントで意見を伝えられます。' : ''}</p>
+      <button class="btn primary small edit-only" data-action="new-name">${icon('plus')}候補を追加</button>
+    </section>
+    ${all.length ? chips('nameFilter', ui.nameFilter, NAME_FILTERS) : ''}
+    ${list.length ? `<ul class="name-list">${list.map(item).join('')}</ul>`
+    : `<section class="card"><p class="muted small">${all.length ? 'この条件の候補はありません。' : 'まだ候補はありません。「候補を追加」から書きとめてみましょう。'}</p></section>`}
+    <section class="card">
+      <details>
+        <summary><h2>${icon('lightbulb')}名前を決めるときのメモ</h2></summary>
+        <ul class="tips">
+          <li>名前に使える文字は、常用漢字・人名用漢字・ひらがな・カタカナです。使える漢字かどうかは法務省のホームページや役所で確かめましょう。</li>
+          <li>2025年5月から、戸籍に名前の読み仮名も記載されるようになりました。出生届には読み仮名も書きます。</li>
+          <li>出生届は、生まれた日を含めて 14 日以内に出します（国外で生まれた場合は 3 か月以内）。</li>
+          <li>声に出して名字と続けて呼んでみる、ローマ字やイニシャルにしてみる、書きやすさを確かめる、なども参考に。</li>
+        </ul>
+      </details>
+    </section>`;
+}
+
+const nameForm = document.getElementById('name-form');
+
+function openName(id) {
+  const n = id ? state.names.find((x) => x.id === id) : null;
+  nameForm.reset();
+  nameForm.id.value = n?.id || '';
+  nameForm.kanji.value = n?.kanji || '';
+  nameForm.reading.value = n?.reading || '';
+  nameForm.gender.value = n?.gender || (child().sex === 'male' ? 'boy' : child().sex === 'female' ? 'girl' : 'any');
+  nameForm.status.value = n?.status || 'candidate';
+  nameForm.rating.value = String(n?.rating || 0);
+  nameForm.meaning.value = n?.meaning || '';
+  nameForm.proposer.value = n ? (n.proposer || '') : (account() ? memberName(account().userId) : '');
+  nameForm.note.value = n?.note || '';
+  document.getElementById('name-title').textContent = n ? (canEdit() ? '名前の候補を編集' : '名前の候補') : '名前の候補を追加';
+  nameForm.querySelector('[data-action="delete-name"]').hidden = !n;
+  nameForm.querySelectorAll('input, select, textarea').forEach((i) => { i.disabled = !canEdit(); });
+  dialogs.name.showModal();
+}
+
+nameForm.addEventListener('submit', (e) => {
+  e.preventDefault();
+  const reading = toHiragana(nameForm.reading.value);
+  if (reading && !isKanaReading(reading)) {
+    toast('よみはひらがなで入れてください');
+    return;
+  }
+  const status = nameForm.status.value;
+  const id = nameForm.id.value || uuid();
+  const existing = state.names.find((x) => x.id === id);
+  store.upsert(state.names, {
+    id,
+    ...(existing ? {} : { childId: child().id }),
+    kanji: nameForm.kanji.value.trim(),
+    reading,
+    gender: nameForm.gender.value,
+    status,
+    rating: Number(nameForm.rating.value) || 0,
+    meaning: nameForm.meaning.value.trim(),
+    proposer: nameForm.proposer.value.trim(),
+    note: nameForm.note.value.trim(),
+  });
+  // 決定は 1 つだけ（ほかの決定は「有力」に戻す）
+  if (status === 'decided') {
+    for (const n of mine(state.names)) {
+      if (n.id !== id && n.status === 'decided') store.upsert(state.names, { id: n.id, status: 'favorite' });
+    }
+  }
+  persist();
+  dialogs.name.close();
   render();
   toast('保存しました');
 });
@@ -2554,7 +2683,7 @@ function deleteChild(id) {
   if (!c || state.children.length < 2) return;
   const counts = ['fetalRecords', 'growthRecords', 'milestones', 'media'].reduce((n, k) => n + state[k].filter((r) => r.childId === id).length, 0);
   if (!confirm(`${c.name || 'この子'}を削除しますか？記録・写真 ${counts} 件もすべて削除され、元に戻せません。`)) return;
-  for (const k of ['fetalRecords', 'growthRecords', 'milestones', 'appointments', 'care', 'vaccines']) state[k] = state[k].filter((r) => r.childId !== id);
+  for (const k of ['fetalRecords', 'growthRecords', 'milestones', 'appointments', 'care', 'vaccines', 'names']) state[k] = state[k].filter((r) => r.childId !== id);
   const mediaIds = state.media.filter((m) => m.childId === id).map((m) => m.id);
   state.media = state.media.filter((m) => m.childId !== id);
   mediaIds.forEach((m) => media.deleteFile(m).catch(() => {}));
@@ -3569,6 +3698,24 @@ const ACTIONS = {
     dialogs.onboarding.close();
     openSettings('family');
   },
+  'new-name': () => openName(null),
+  'edit-name': (el) => openName(el.dataset.id),
+  'delete-name': () => {
+    const id = nameForm.id.value;
+    if (!id || !confirm('この名前の候補を削除しますか？')) return;
+    store.remove(state, 'names', id);
+    persist();
+    dialogs.name.close();
+    render();
+  },
+  'use-name': (el) => {
+    const n = state.names.find((x) => x.id === el.dataset.id);
+    if (!n || !confirm(`赤ちゃんの呼び名を「${n.kanji}」にしますか？（設定からいつでも変えられます）`)) return;
+    Object.assign(child(), { name: n.kanji.slice(0, 20), updatedAt: Date.now() });
+    persist();
+    render();
+    toast('呼び名を変えました');
+  },
   'new-gear': (el) => openGear(null, el.dataset.category),
   'edit-gear': (el) => openGear(el.dataset.id),
   'delete-gear': () => {
@@ -3792,6 +3939,18 @@ document.addEventListener('submit', (e) => {
   }
   if (kind === 'add-child') {
     addChild(form);
+    return;
+  }
+  if (kind === 'surname') {
+    const reading = toHiragana(form.surnameReading.value);
+    if (reading && !isKanaReading(reading)) {
+      toast('よみはひらがなで入れてください');
+      return;
+    }
+    Object.assign(child(), { surname: form.surname.value.trim(), surnameReading: reading, updatedAt: Date.now() });
+    persist();
+    render();
+    toast('名字を保存しました');
     return;
   }
   if (kind === 'comment') {

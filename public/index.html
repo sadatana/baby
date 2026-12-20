@@ -260,6 +260,63 @@
     </form>
   </dialog>
 
+  <dialog id="name-dialog" class="sheet">
+    <form id="name-form" method="dialog">
+      <h2 id="name-title">名前の候補を追加</h2>
+      <input type="hidden" name="id">
+      <div class="row2">
+        <label>名前（表記）
+          <input type="text" name="kanji" required maxlength="20" placeholder="例: 陽翔" autocomplete="off">
+        </label>
+        <label>よみ
+          <input type="text" name="reading" maxlength="30" placeholder="例: はると" autocomplete="off">
+        </label>
+      </div>
+      <div class="row2">
+        <label>性別
+          <select name="gender">
+            <option value="boy">男の子</option>
+            <option value="girl">女の子</option>
+            <option value="any">どちらでも</option>
+          </select>
+        </label>
+        <label>状態
+          <select name="status">
+            <option value="candidate">候補</option>
+            <option value="favorite">有力</option>
+            <option value="decided">これに決定</option>
+          </select>
+        </label>
+      </div>
+      <label>お気に入り度
+        <select name="rating">
+          <option value="0">なし</option>
+          <option value="5">★★★★★</option>
+          <option value="4">★★★★</option>
+          <option value="3">★★★</option>
+          <option value="2">★★</option>
+          <option value="1">★</option>
+        </select>
+      </label>
+      <label>由来・込めた思い
+        <textarea name="meaning" rows="3" maxlength="500" placeholder="漢字の意味、どんな子に育ってほしいか など"></textarea>
+      </label>
+      <div class="row2">
+        <label>提案した人（任意）
+          <input type="text" name="proposer" maxlength="30" placeholder="例: パパ">
+        </label>
+        <label>メモ（任意）
+          <input type="text" name="note" maxlength="200" placeholder="画数、呼びやすさ など">
+        </label>
+      </div>
+      <div class="actions">
+        <button type="button" class="btn danger ghost edit-only" data-action="delete-name" hidden>削除</button>
+        <button type="button" class="btn ghost" data-action="close-dialog">閉じる</button>
+        <button type="submit" class="btn primary edit-only">保存</button>
+      </div>
+    </form>
+  </dialog>
+
   <dialog id="gear-dialog" class="sheet">
     <form id="gear-form" method="dialog">
       <h2 id="gear-title">候補を追加</h2>
