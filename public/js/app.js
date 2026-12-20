@@ -24,6 +24,7 @@ import {
 import { VACCINES, vaccineSchedule, nextVaccines, vaccineDoseId } from './vaccines.js';
 import { onThisDay, monthlySequence } from './memories.js';
 import { GEAR_PHASES, GEAR_CATEGORIES, GEAR_STATUS, gearCategory, gearSummary, gearHighlights, parsePrice, formatYen } from './gear.js';
+import { qrSvg } from './qrcode.js';
 import { icon, moodIcon, moodLevel, MOOD_LABELS, hydrateIcons } from './icons.js';
 
 let state = store.load();
@@ -2845,6 +2846,10 @@ async function renderFamilySection() {
     ${lastLink ? `<div class="link-box">
       <p class="small"><strong>${esc(lastLink.label)}</strong></p>
       <input readonly value="${esc(lastLink.url)}" aria-label="リンク">
+      ${lastLink.qr ? `<figure class="qr-box">
+        ${qrSvg(lastLink.url, { label: 'リンクのQRコード' })}
+        <figcaption class="small muted">${esc(lastLink.qr)}</figcaption>
+      </figure>` : ''}
       <div class="actions wrap">
         <button type="button" class="btn ghost tiny" data-action="copy-link">コピー</button>
         ${navigator.share ? '<button type="button" class="btn ghost tiny" data-action="share-link">LINE などで送る</button>' : ''}
@@ -3181,7 +3186,11 @@ const FAMILY_ACTIONS = {
     const role = document.querySelector('#family-section [name="inviteRole"]').value;
     try {
       const { token } = await api.createInvite(account().groupId, role);
-      lastLink = { label: `招待リンク（${ROLE_LABELS[role]}・7日間有効・1人だけ使えます）`, url: linkUrl('invite', token) };
+      lastLink = {
+        label: `招待リンク（${ROLE_LABELS[role]}・7日間有効・1人だけ使えます）`,
+        url: linkUrl('invite', token),
+        qr: 'そばにいる家族は、スマホのカメラでこのQRコードを読み取るだけで参加できます',
+      };
       renderFamilySection();
     } catch (e) {
       toast(errorMessage(e));
@@ -3190,7 +3199,11 @@ const FAMILY_ACTIONS = {
   'device-link': async () => {
     try {
       const { token } = await api.deviceLink();
-      lastLink = { label: '別の端末でこのリンクを開いてください（15分間有効）', url: linkUrl('link', token) };
+      lastLink = {
+        label: '別の端末でこのリンクを開いてください（15分間有効）',
+        url: linkUrl('link', token),
+        qr: 'ログインしたい端末のカメラで読み取っても開けます',
+      };
       renderFamilySection();
     } catch (e) {
       toast(errorMessage(e));
@@ -3199,7 +3212,11 @@ const FAMILY_ACTIONS = {
   'member-relogin': async (el) => {
     try {
       const { token } = await api.reloginLink(account().groupId, el.dataset.uid);
-      lastLink = { label: `${memberName(el.dataset.uid)}さん用の再ログイン用リンク（24時間有効）`, url: linkUrl('link', token) };
+      lastLink = {
+        label: `${memberName(el.dataset.uid)}さん用の再ログイン用リンク（24時間有効）`,
+        url: linkUrl('link', token),
+        qr: '本人の新しい端末のカメラで読み取っても開けます',
+      };
       renderFamilySection();
     } catch (e) {
       toast(errorMessage(e));

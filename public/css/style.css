@@ -725,6 +725,9 @@ body[data-role="viewer"] .edit-only { display: none !important; }
 .members select { padding: 5px 8px; font-size: 0.85rem; }
 .link-box { background: var(--accent-soft); border-radius: 12px; padding: 12px; margin-top: 10px; }
 .link-box input { font-size: 0.8rem; margin: 6px 0; }
+.qr-box { margin: 8px 0; text-align: center; }
+.qr-box svg { display: block; width: min(240px, 70vw); height: auto; margin: 0 auto; border-radius: 8px; }
+.qr-box figcaption { margin-top: 6px; }
 .recovery-code {
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: 1.3rem;
