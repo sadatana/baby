@@ -406,6 +406,17 @@ input, textarea, select {
   min-width: 0;
 }
 select { width: auto; }
+/* iPhone の Safari は日付欄を独自の幅で描くので、枠からはみ出したり中央寄せになったりする。
+   見た目を他の入力欄にそろえる */
+input[type="date"], input[type="time"], input[type="datetime-local"] {
+  -webkit-appearance: none;
+  appearance: none;
+  display: block;
+  max-width: 100%;
+  min-height: calc(1.375em + 22px);
+  text-align: left;
+}
+input::-webkit-date-and-time-value { text-align: left; margin: 0; }
 input:focus, textarea:focus, select:focus, button:focus-visible, .photo:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 1px;

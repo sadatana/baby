@@ -1,5 +1,5 @@
 // オフラインでも使えるようにアプリ本体をキャッシュする
-const CACHE = 'sukusuku-v14';
+const CACHE = 'sukusuku-v15';
 const ASSETS = [
   './',
   'index.html',
