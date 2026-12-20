@@ -1040,3 +1040,20 @@ body:has(.select-bar) .toast { bottom: calc(var(--tabbar-h) + 80px + env(safe-ar
 body[data-role="viewer"] .vx-doses li { grid-template-columns: auto 1fr auto; }
 .accent-note { color: var(--accent-strong); background: var(--accent-soft); border-radius: var(--radius-sm); padding: 8px 12px; }
 .share-card h3.sub { font-size: 0.85rem; margin-top: 14px; }
+
+/* ---------- ふりかえり ---------- */
+.memory-label { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; margin: 10px 0 6px; }
+.memory-label:first-of-type { margin-top: 0; }
+.memory-strip { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.memory-strip .photo { aspect-ratio: 1; }
+.slideshow-btn { width: 100%; margin-bottom: 12px; }
+.slideshow .viewer-top { gap: 12px; }
+.slide-bar { flex: 1; height: 3px; background: rgba(255, 255, 255, 0.2); border-radius: 3px; overflow: hidden; }
+.slide-bar span { display: block; height: 100%; width: 0; background: #fff; transition: width 0.4s ease; }
+.slideshow img { opacity: 0; transform: scale(0.985); transition: opacity 0.6s ease, transform 2.6s ease-out; }
+.slideshow img.in { opacity: 1; transform: scale(1); }
+.slide-caption { display: flex; align-items: center; justify-content: space-between; padding: 14px 18px calc(18px + env(safe-area-inset-bottom)); }
+.slide-caption strong { display: block; font-size: 1.4rem; letter-spacing: 0.02em; }
+.slide-caption span { color: #a9aeab; font-size: 0.85rem; font-variant-numeric: tabular-nums; }
+.slide-caption .icon-btn { color: #fff; border: 1px solid #3a413f; border-radius: 999px; }
+@media (prefers-reduced-motion: reduce) { .slideshow img { transition: none; } }

@@ -22,6 +22,7 @@ import {
   daySummary, activeCare, lastCare, agoLabel, durationLabel, careLabel, localDateStr, MILK_PRESETS,
 } from './care.js';
 import { VACCINES, vaccineSchedule, nextVaccines, vaccineDoseId } from './vaccines.js';
+import { onThisDay, monthlySequence } from './memories.js';
 import { icon, moodIcon, moodLevel, MOOD_LABELS, hydrateIcons } from './icons.js';
 
 let state = store.load();
@@ -54,6 +55,7 @@ const dialogs = {
   appt: document.getElementById('appt'),
   care: document.getElementById('care-dialog'),
   vx: document.getElementById('vx-dialog'),
+  slideshow: document.getElementById('slideshow'),
   children: document.getElementById('children'),
   viewer: document.getElementById('viewer'),
 };
@@ -330,6 +332,7 @@ function renderHome() {
     </section>` : ''}
 
     ${renderQuickActions()}
+    ${memoriesCard()}
 
     <section class="card baby-size" data-action="goto-week" data-week="${info.week}">
       ${sizeVisual(info.week)}
@@ -380,6 +383,7 @@ function renderBabyHome() {
     </section>
 
     ${renderQuickActions()}
+    ${memoriesCard()}
 
     ${latest ? `
     <section class="card link-card" data-action="goto-tab" data-tab="growth">
@@ -409,6 +413,66 @@ function renderBabyHome() {
       </ul>
       <p class="muted small">時期は一般的な目安です。発達には個人差があります。</p>
     </section>` : ''}`;
+}
+
+// ---------- ふりかえり ----------
+
+function memoriesCard() {
+  // 昔のもの（◯年前）から順に、最大 3 つ
+  const groups = onThisDay(mine(state.media), todayStr()).reverse().slice(0, 3);
+  if (!groups.length) return '';
+  return `
+    <section class="card memories">
+      <h3>${icon('image')}今日のふりかえり</h3>
+      ${groups.map((g) => `
+        <p class="memory-label"><strong>${esc(g.label)}</strong><span class="muted small">${formatDateJa(parseDate(g.date))}・${esc(periodLabel(g.date))}</span></p>
+        <div class="memory-strip">${g.items.slice(0, 6).map((m) => photoThumb(m.id)).join('')}</div>`).join('')}
+    </section>`;
+}
+
+let slides = [];
+let slideIndex = 0;
+let slideTimer = null;
+let slidePlaying = true;
+const SLIDE_MS = 2600;
+
+function openSlideshow() {
+  slides = monthlySequence(mine(state.media), child(), photoMonthOf);
+  if (!slides.length) {
+    toast('月齢フォトがまだありません');
+    return;
+  }
+  slideIndex = 0;
+  slidePlaying = true;
+  dialogs.slideshow.showModal();
+  showSlide();
+}
+
+async function showSlide() {
+  clearTimeout(slideTimer);
+  const s = slides[slideIndex];
+  if (!s || !dialogs.slideshow.open) return;
+  const img = document.getElementById('slide-img');
+  document.getElementById('slide-label').textContent = photoMonthLabel(s.pm);
+  document.getElementById('slide-date').textContent = formatDateJa(parseDate(s.media.takenAt));
+  document.getElementById('slide-progress').style.width = `${((slideIndex + 1) / slides.length) * 100}%`;
+  dialogs.slideshow.querySelector('[data-action="slide-toggle"]').innerHTML = icon(slidePlaying ? 'pause' : 'play');
+  dialogs.slideshow.querySelector('[data-action="slide-toggle"]').setAttribute('aria-label', slidePlaying ? '一時停止' : '再生');
+  img.classList.remove('in');
+  const url = await media.fileUrl(s.media.id, 'full').catch(() => null);
+  if (slides[slideIndex] !== s) return;
+  if (url) img.src = url;
+  requestAnimationFrame(() => img.classList.add('in'));
+  // 次の写真を先に読み込んでおく
+  const next = slides[slideIndex + 1];
+  if (next) media.fileUrl(next.media.id, 'full').catch(() => null);
+  if (slidePlaying && slideIndex < slides.length - 1) slideTimer = setTimeout(() => stepSlide(1), SLIDE_MS);
+  else if (slideIndex >= slides.length - 1) slidePlaying = false;
+}
+
+function stepSlide(delta) {
+  slideIndex = Math.min(slides.length - 1, Math.max(0, slideIndex + delta));
+  showSlide();
 }
 
 function renderQuickActions() {
@@ -1569,7 +1633,10 @@ function renderMonthly() {
   if (!html) {
     return '<section class="card"><p class="muted">出産予定日か誕生日を設定すると、月ごとの写真を並べて見られます。</p></section>';
   }
-  return `<p class="muted small hint">写真を開いて「月齢フォトにする」を押すと、その月の 1 枚として表示されます。毎月同じ場所・同じ構図で撮ると、成長がよく分かります。</p>${html}`;
+  const count = [...chosen.values()].length;
+  return `<p class="muted small hint">写真を開いて「月齢フォトにする」を押すと、その月の 1 枚として表示されます。毎月同じ場所・同じ構図で撮ると、成長がよく分かります。</p>
+    ${count >= 2 ? `<button class="btn primary slideshow-btn" data-action="open-slideshow">${icon('play')}成長をスライドショーで見る（${count}枚）</button>` : ''}
+    ${html}`;
 }
 
 function renderMilestones() {
@@ -1698,7 +1765,7 @@ function renderTools(readOnly) {
       <p class="muted small">痛みが始まったら「開始」、おさまったら「終了」をタップ。間隔（開始〜次の開始）と持続時間を記録します。</p>
       ${account() ? (state.shares.find((x) => x.id === account().userId)?.laborAlert
     ? '<p class="small accent-note">陣痛のお知らせ: オン（計測を始めたときと、間隔が10分以内になったときに家族へ通知します）</p>'
-    : '<p class="muted small">家族グループの画面上部「家族への共有」で、陣痛のお知らせをオンにできます。</p>') : ''}
+    : '<p class="muted small">この画面の「家族への共有」で、陣痛のお知らせをオンにできます。</p>') : ''}
       <button class="big-btn ${active ? 'stop' : ''}" data-action="toggle-contraction">
         ${active ? '陣痛おさまった（終了）' : '陣痛きた（開始）'}
       </button>`}
@@ -3205,6 +3272,14 @@ const ACTIONS = {
     rerenderSocial();
   },
   ...FAMILY_ACTIONS,
+  'open-slideshow': () => openSlideshow(),
+  'slide-prev': () => stepSlide(-1),
+  'slide-next': () => stepSlide(1),
+  'slide-toggle': () => {
+    slidePlaying = !slidePlaying;
+    if (slidePlaying && slideIndex >= slides.length - 1) slideIndex = 0;
+    showSlide();
+  },
   'viewer-prev': () => {
     if (viewerIndex > 0) {
       viewerIndex -= 1;
@@ -3462,6 +3537,10 @@ accountDialog.addEventListener('close', () => {
   }
 });
 dialogs.milestone.addEventListener('close', () => accountDialog.dispatchEvent(new Event('close')));
+dialogs.slideshow.addEventListener('close', () => {
+  clearTimeout(slideTimer);
+  document.getElementById('slide-img').removeAttribute('src');
+});
 dialogs.viewer.addEventListener('close', () => {
   document.getElementById('viewer-video').pause();
   accountDialog.dispatchEvent(new Event('close'));

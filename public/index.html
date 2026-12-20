@@ -305,6 +305,22 @@
     <div id="account-body"></div>
   </dialog>
 
+  <dialog id="slideshow" class="viewer slideshow" aria-label="月齢フォトのスライドショー">
+    <div class="viewer-top">
+      <div class="slide-bar"><span id="slide-progress"></span></div>
+      <button class="icon-btn" data-action="close-dialog" aria-label="閉じる"><span data-icon="close"></span></button>
+    </div>
+    <div class="viewer-body">
+      <button class="icon-btn nav" data-action="slide-prev" aria-label="前へ"><span data-icon="chevronLeft"></span></button>
+      <img id="slide-img" alt="">
+      <button class="icon-btn nav" data-action="slide-next" aria-label="次へ"><span data-icon="chevronRight"></span></button>
+    </div>
+    <div class="slide-caption">
+      <div><strong id="slide-label"></strong><span id="slide-date"></span></div>
+      <button class="icon-btn" data-action="slide-toggle" aria-label="一時停止"></button>
+    </div>
+  </dialog>
+
   <dialog id="viewer" class="viewer">
     <div class="viewer-top">
       <span id="viewer-meta"></span>
