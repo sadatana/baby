@@ -406,6 +406,17 @@ input, textarea, select {
   min-width: 0;
 }
 select { width: auto; }
+/* iPhone の Safari は日付欄を独自の幅で描くので、枠からはみ出したり中央寄せになったりする。
+   見た目を他の入力欄にそろえる */
+input[type="date"], input[type="time"], input[type="datetime-local"] {
+  -webkit-appearance: none;
+  appearance: none;
+  display: block;
+  max-width: 100%;
+  min-height: calc(1.375em + 22px);
+  text-align: left;
+}
+input::-webkit-date-and-time-value { text-align: left; margin: 0; }
 input:focus, textarea:focus, select:focus, button:focus-visible, .photo:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
@@ -725,6 +736,9 @@ body[data-role="viewer"] .edit-only { display: none !important; }
 .members select { padding: 5px 8px; font-size: 0.85rem; }
 .link-box { background: var(--accent-soft); border-radius: 12px; padding: 12px; margin-top: 10px; }
 .link-box input { font-size: 0.8rem; margin: 6px 0; }
+.qr-box { margin: 8px 0; text-align: center; }
+.qr-box svg { display: block; width: min(240px, 70vw); height: auto; margin: 0 auto; border-radius: 8px; }
+.qr-box figcaption { margin-top: 6px; }
 .recovery-code {
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: 1.3rem;
@@ -1162,3 +1176,29 @@ dialog.sheet[open] { animation: sheet-in 0.24s cubic-bezier(0.2, 0.8, 0.2, 1); }
 .name-item > .btn { margin-top: 8px; }
 .tips { margin: 6px 0 0; padding-left: 1.2em; font-size: 0.85rem; color: var(--muted); display: grid; gap: 6px; }
 @media (max-width: 380px) { .segmented button { padding: 8px 4px; font-size: 0.8rem; } }
+
+/* ---------- 食事・栄養 ---------- */
+.nutrition-summary h2 { margin: 2px 0 10px; }
+.nutrition-summary > p.muted:first-child { margin: 0; }
+.nutrition-energy { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 10px; }
+.nutrition-energy > div { background: var(--surface-2); border-radius: var(--radius-sm); padding: 10px 12px; display: flex; flex-direction: column; gap: 2px; }
+.nutrition-energy span { font-size: 0.78rem; color: var(--muted); }
+.nutrition-energy strong { font-size: 1.15rem; font-variant-numeric: tabular-nums; }
+.tips-list { margin: 8px 0 0; padding-left: 1.2em; font-size: 0.88rem; }
+.tips-list li { margin-bottom: 4px; }
+.nutrients { list-style: none; padding: 0; margin: 8px 0 0; }
+.nutrients > li { padding: 10px 0; border-top: 1px solid var(--border); }
+.nutrients > li:first-child { border-top: 0; }
+.nutrients p { margin: 4px 0 0; }
+.nutrient-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
+.nutrient-amount { font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.nutrient-amount em, .extra-note { font-style: normal; font-size: 0.75rem; font-weight: 700; color: var(--accent-strong); background: var(--accent-soft); border-radius: 999px; padding: 1px 7px; margin-left: 6px; }
+.extra-note { margin: 0 2px; }
+.section-title { margin: 18px 4px 4px; }
+.section-title + p { margin: 0 4px 10px; }
+.meal-head { display: flex; justify-content: space-between; align-items: baseline; }
+.meal-head h3 { margin: 0; }
+.meal-card p { margin: 6px 0; }
+.meal-examples { margin: 0; padding-left: 1.2em; font-size: 0.88rem; }
+.meal-examples li { margin-bottom: 3px; }
+.nutrition-sources { margin: 4px 4px 16px; line-height: 1.6; }
