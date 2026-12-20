@@ -19,7 +19,8 @@ const SYNC_PAGE = 500;
 const ROLES = ['admin', 'editor', 'viewer'];
 
 // 記録の種類
-const BABY_TYPES = new Set(['child', 'fetal', 'growth', 'milestone', 'media', 'appointment']);
+// care（授乳・おむつ・睡眠）は回数が多いため通知しない
+const BABY_TYPES = new Set(['child', 'fetal', 'growth', 'milestone', 'media', 'appointment', 'care', 'vaccine', 'gear']);
 const MOM_TYPES = { weight: 'weight', journal: 'journal', contraction: 'labor', kick: 'labor' }; // 種類 → 共有設定の項目
 const SOCIAL_TYPES = new Set(['reaction', 'comment']);
 const SELF_TYPES = new Set(['prefs', 'share']); // id = 本人のユーザー ID
@@ -42,6 +43,12 @@ export default {
       console.error(e);
       return json({ error: 'internal_error' }, 500);
     }
+  },
+  // 毎朝 9 時（日本時間）: 翌日の健診・通院の予定と予防接種の予定を家族に通知する（wrangler.jsonc の triggers.crons）
+  async scheduled(event, env, execCtx) {
+    const job = sendReminders(env, event.scheduledTime || Date.now()).catch((e) => console.error(e));
+    if (execCtx?.waitUntil) execCtx.waitUntil(job);
+    else await job;
   },
 };
 
@@ -650,6 +657,8 @@ route('POST', '/api/groups/:gid/sync', async (ctx) => {
   // 新しく追加された記録を家族に通知する（更新・削除は通知しない）
   const added = writes.filter((w) => !w.deleting && NOTIFY_LABELS[w.c.type] && !w.existed);
   if (added.length) ctx.background.push(notifyFamily(ctx, gid, user, added.map((w) => w.c.type)));
+  // 陣痛のお知らせ（本人がオンにしている場合だけ）
+  if (writes.some((w) => w.c.type === 'contraction' && !w.deleting && !w.existed)) ctx.background.push(laborAlert(ctx, gid, user));
   return json({ results });
 });
 
@@ -668,6 +677,108 @@ async function vapidKeys(ctx) {
   return JSON.parse((await ctx.db.prepare("SELECT value FROM app_settings WHERE key = 'vapid'").first()).value);
 }
 
+function pushSubject(ctx) {
+  return ctx.env.VAPID_SUBJECT || `mailto:noreply@${ctx.url?.hostname || new URL(ctx.env.APP_ORIGIN || 'https://localhost').hostname}`;
+}
+
+// 日本時間での日付（YYYY-MM-DD）
+const JST = 9 * 3600 * 1000;
+export function jstDate(ms) {
+  return new Date(ms + JST).toISOString().slice(0, 10);
+}
+
+// 翌日の予定（健診・通院の予定、予防接種の予定）がある家族グループのメンバー全員に通知する
+export async function sendReminders(env, now = Date.now()) {
+  const ctx = { env, db: env.DB, now };
+  const tomorrow = jstDate(now + 24 * 3600 * 1000);
+  const { results } = await env.DB.prepare(
+    `SELECT group_id, type, data FROM records
+     WHERE deleted_at IS NULL AND type IN ('appointment', 'vaccine')
+       AND (json_extract(data, '$.date') = ? OR json_extract(data, '$.plannedDate') = ?)`,
+  ).bind(tomorrow, tomorrow).all();
+  const byGroup = new Map();
+  for (const r of results) {
+    const d = JSON.parse(r.data);
+    let text = null;
+    if (r.type === 'appointment' && d.date === tomorrow && !d.done) text = `${d.title || '予定'}${d.time ? ` ${d.time}` : ''}`;
+    if (r.type === 'vaccine' && d.plannedDate === tomorrow && !d.doneDate) text = `予防接種 ${d.label || ''}${d.time ? ` ${d.time}` : ''}`.trim();
+    if (!text) continue;
+    if (!byGroup.has(r.group_id)) byGroup.set(r.group_id, []);
+    byGroup.get(r.group_id).push(text);
+  }
+  if (!byGroup.size) return 0;
+  const keys = await vapidKeys(ctx);
+  const subject = pushSubject(ctx);
+  let sent = 0;
+  for (const [gid, items] of byGroup) {
+    const { results: subs } = await env.DB.prepare(
+      `SELECT p.endpoint, p.p256dh, p.auth FROM push_subscriptions p
+       JOIN memberships m ON m.user_id = p.user_id AND m.group_id = ?`,
+    ).bind(gid).all();
+    const body = `明日の予定: ${items.slice(0, 3).join('、')}${items.length > 3 ? ` ほか${items.length - 3}件` : ''}`;
+    const payload = { title: 'すくすくノート', body, url: '/#lists', tag: `reminder-${gid}-${tomorrow}` };
+    await Promise.all(subs.map(async (s) => {
+      const r = await sendPush(s, payload, keys, subject, env.PUSH_FETCH || fetch);
+      if (r === 'gone') await env.DB.prepare('DELETE FROM push_subscriptions WHERE endpoint = ?').bind(s.endpoint).run();
+      if (r === 'ok') sent += 1;
+    }));
+  }
+  return sent;
+}
+
+// 陣痛: 計測を始めたとき（3時間ぶりの1回目）と、間隔が10分以内になったときに家族へ知らせる
+const LABOR_WINDOW = 3 * 3600 * 1000;
+export function laborStage(starts) {
+  // starts: 直近 3 時間の開始時刻（昇順）。最後が今回追加されたもの
+  if (starts.length === 1) return 'start';
+  const within10 = (arr) => {
+    const recent = arr.slice(-5);
+    if (recent.length < 4) return false;
+    return (recent[recent.length - 1] - recent[0]) / (recent.length - 1) <= 10 * 60 * 1000;
+  };
+  return within10(starts) && !within10(starts.slice(0, -1)) ? 'ten' : null;
+}
+
+async function laborAlert(ctx, gid, user) {
+  const share = (await shareSettings(ctx, gid)).get(user.id);
+  if (!share?.laborAlert) return;
+  const { results } = await ctx.db.prepare(
+    `SELECT json_extract(data, '$.start') AS start FROM records
+     WHERE group_id = ? AND type = 'contraction' AND owner_id = ? AND deleted_at IS NULL
+       AND json_extract(data, '$.start') >= ? ORDER BY start`,
+  ).bind(gid, user.id, ctx.now - LABOR_WINDOW).all();
+  const stage = laborStage(results.map((r) => Number(r.start)).filter(Number.isFinite));
+  if (!stage) return;
+  // 同じ段階の通知は 3 時間に 1 回まで
+  const key = `labor:${gid}:${user.id}:${stage}`;
+  const memo = await ctx.db.prepare('SELECT value FROM app_settings WHERE key = ?').bind(key).first();
+  if (memo && ctx.now - Number(memo.value) < LABOR_WINDOW) return;
+  await ctx.db.prepare('INSERT INTO app_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value')
+    .bind(key, String(ctx.now)).run();
+  const { results: subs } = await ctx.db.prepare(
+    `SELECT p.endpoint, p.p256dh, p.auth FROM push_subscriptions p
+     JOIN memberships m ON m.user_id = p.user_id AND m.group_id = ?
+     WHERE p.user_id != ?`,
+  ).bind(gid, user.id).all();
+  if (!subs.length) return;
+  const keys = await vapidKeys(ctx);
+  const payload = {
+    title: 'すくすくノート',
+    body: stage === 'start'
+      ? `${user.displayName}さんが陣痛の計測を始めました`
+      : `${user.displayName}さんの陣痛の間隔が10分以内になりました`,
+    url: '/#mom',
+    tag: `labor-${gid}-${user.id}`,
+    urgent: true,
+  };
+  const subject = pushSubject(ctx);
+  // 大事なお知らせなので、通常の 10 分の間引きはしない
+  await Promise.all(subs.map(async (s) => {
+    const r = await sendPush(s, payload, keys, subject, ctx.env.PUSH_FETCH || fetch);
+    if (r === 'gone') await ctx.db.prepare('DELETE FROM push_subscriptions WHERE endpoint = ?').bind(s.endpoint).run();
+  }));
+}
+
 async function notifyFamily(ctx, gid, author, types) {
   const { results } = await ctx.db.prepare(
     `SELECT p.endpoint, p.p256dh, p.auth, p.last_sent_at FROM push_subscriptions p
@@ -684,7 +795,7 @@ async function notifyFamily(ctx, gid, author, types) {
     url: '/#album',
     tag: `group-${gid}`,
   };
-  const subject = ctx.env.VAPID_SUBJECT || `mailto:noreply@${ctx.url.hostname}`;
+  const subject = pushSubject(ctx);
   await Promise.all(targets.map(async (s) => {
     const r = await sendPush(s, payload, keys, subject, ctx.env.PUSH_FETCH || fetch);
     if (r === 'gone') await ctx.db.prepare('DELETE FROM push_subscriptions WHERE endpoint = ?').bind(s.endpoint).run();

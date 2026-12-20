@@ -89,16 +89,22 @@ Cloudflare ダッシュボード → **Workers & Pages** を開き、最初に�
 `VAPID_PUBLIC_KEY`（非圧縮公開鍵の base64url）と `VAPID_PRIVATE_KEY`（秘密鍵の JWK を JSON 文字列で）を **Secret** として登録してください。
 鍵を変えると、それまでにオンにした通知は届かなくなります（各端末で通知をオンにし直すと戻ります）。
 
-## 5. GitHub Pages からの移行
+### 予定の前日通知（Cron）
 
-これまでの GitHub Pages（https://sadatana.github.io/baby/）も、端末内だけで使うアプリとしてそのまま動きます（家族共有は使えません）。
-GitHub Pages で記録していた場合は、次の手順で新しい URL に移せます。
+`wrangler.jsonc` の `triggers.crons`（`0 0 * * *` = 毎日 9:00 JST）で、翌日に予定（健診・通院）や予約した予防接種がある家族へ通知を送ります。
+公開（`wrangler deploy`）するだけで有効になり、追加の設定は不要です。Cloudflare ダッシュボードの Workers & Pages → maternity-app → **Settings → Trigger Events** で確認できます。
+通知の送り元（VAPID の subject）は `vars.APP_ORIGIN` のホスト名から作ります。独自ドメインにした場合は `APP_ORIGIN` も書き換えてください（または Secret `VAPID_SUBJECT` に `mailto:` のアドレスを登録）。
 
-1. 古い URL のアプリで、設定 → データの管理 →「バックアップを保存」
-2. 新しい URL のアプリで「バックアップから復元」（写真はバックアップに含まれないため、追加し直してください）
-3. 設定 →「家族グループを作る」
+## 5. GitHub Pages からの移行（済み）
 
-移行が終わったら、`.github/workflows/pages.yml` を削除すると GitHub Pages への公開を止められます。
+アプリは Cloudflare だけで公開しています。以前の GitHub Pages のアドレス（https://sadatana.github.io/baby/）は、`.github/workflows/pages.yml` が新しいアドレスへの案内ページ（`pages/index.html`）を公開しています。
+
+- 記録のない端末や招待リンク（`#invite=…`）は、そのまま新しいアドレスへ移動します。
+- 以前のアドレスに記録が残っている端末には、次の手順を表示します（記録はアドレスごとに別々に保存されるため）。
+  1. 「以前のアプリを開く」（`/baby/app/`）→ 設定 → データの管理 →「すべてを ZIP で保存」
+  2. 新しいアドレスで、設定 → データの管理 →「バックアップから復元」で ZIP を選ぶ（写真・動画も戻ります）
+
+案内ページも不要になったら、`.github/workflows/pages.yml` を削除し、リポジトリの Settings → Pages で公開を止めてください。
 
 ## ローカルでの動作確認
 

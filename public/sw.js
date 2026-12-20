@@ -1,5 +1,5 @@
 // オフラインでも使えるようにアプリ本体をキャッシュする
-const CACHE = 'sukusuku-v8';
+const CACHE = 'sukusuku-v14';
 const ASSETS = [
   './',
   'index.html',
@@ -17,6 +17,10 @@ const ASSETS = [
   'js/sync.js',
   'js/icons.js',
   'js/zip.js',
+  'js/care.js',
+  'js/vaccines.js',
+  'js/memories.js',
+  'js/gear.js',
   'manifest.webmanifest',
   'icons/icon.svg',
 ];
@@ -63,6 +67,7 @@ self.addEventListener('push', (e) => {
     badge: 'icons/icon.svg',
     tag: data.tag || 'sukusuku',
     renotify: true,
+    requireInteraction: !!data.urgent,
     data: { url: data.url || './#album' },
   }));
 });

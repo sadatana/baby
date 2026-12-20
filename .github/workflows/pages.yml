@@ -1,4 +1,4 @@
-name: Deploy to GitHub Pages
+name: GitHub Pages (redirect to Cloudflare)
 
 on:
   push:
@@ -27,11 +27,15 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      # 画面のファイル（public/）だけを公開する。GitHub Pages では家族共有（API）は使えず、端末内のみで動作する
+      # アプリ本体は Cloudflare（maternity-app.sadatana.workers.dev）で公開している。
+      # GitHub Pages の旧アドレスには案内ページ（pages/index.html）を置き、新しいアドレスへ移ってもらう。
+      # /app/ には、旧アドレスに残っている記録を ZIP で書き出すためのアプリを置く（記録はアドレスごとに別々に保存されるため）
       - name: Collect site files
         run: |
-          mkdir _site
-          cp -r public/. _site/
+          mkdir -p _site/app
+          cp pages/index.html _site/index.html
+          cp -r public/. _site/app/
+          rm -f _site/app/_headers
           touch _site/.nojekyll
       - uses: actions/upload-pages-artifact@v3
         with:

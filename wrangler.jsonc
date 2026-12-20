@@ -24,5 +24,8 @@
       "bucket_name": "maternity-app-media"
     }
   ],
+  // 毎日 0:00 UTC（日本時間 9:00）に、翌日の予定を家族に通知する
+  "triggers": { "crons": ["0 0 * * *"] },
+  "vars": { "APP_ORIGIN": "https://maternity-app.sadatana.workers.dev" },
   "observability": { "enabled": true }
 }

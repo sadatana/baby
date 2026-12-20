@@ -124,8 +124,8 @@
           </button>
           <label class="menu-row" id="import-label">
             <span class="menu-icon" data-icon="sync"></span>
-            <span class="menu-body"><strong>バックアップから復元</strong><small>今の記録は置き換わります</small></span>
-            <input type="file" accept="application/json" data-action="import" hidden>
+            <span class="menu-body"><strong>バックアップから復元</strong><small>ZIP なら写真・動画も戻ります（今の記録は置き換わります）</small></span>
+            <input type="file" accept="application/json,.json,application/zip,.zip" data-action="import" hidden>
           </label>
         </div>
         <h3>削除</h3>
@@ -167,6 +167,177 @@
         <button type="button" class="btn danger" data-action="clear-birth" id="clear-birth">登録を取り消す</button>
         <button type="button" class="btn ghost" data-action="close-dialog">キャンセル</button>
         <button type="submit" class="btn primary">保存</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="care-dialog" class="sheet">
+    <form id="care-form" method="dialog">
+      <h2 id="care-title">お世話の記録</h2>
+      <input type="hidden" name="id">
+      <input type="hidden" name="kind">
+      <label><span data-care-start-label>時刻</span>
+        <input type="datetime-local" name="at" required>
+      </label>
+      <label data-care-field="end">終わった時刻（任意）
+        <input type="datetime-local" name="end">
+      </label>
+      <fieldset class="seg-field" data-care-field="method">
+        <legend>授乳</legend>
+        <label><input type="radio" name="method" value="breast"><span>母乳</span></label>
+        <label><input type="radio" name="method" value="bottle"><span>ミルク</span></label>
+      </fieldset>
+      <fieldset class="seg-field" data-care-field="side">
+        <legend>左右</legend>
+        <label><input type="radio" name="side" value="L"><span>左</span></label>
+        <label><input type="radio" name="side" value="R"><span>右</span></label>
+        <label><input type="radio" name="side" value=""><span>指定なし</span></label>
+      </fieldset>
+      <label data-care-field="amount">量 (ml)
+        <input type="number" name="amountMl" min="5" max="400" step="5" inputmode="numeric">
+      </label>
+      <fieldset class="seg-field" data-care-field="diaper">
+        <legend>おむつ</legend>
+        <label><input type="radio" name="diaper" value="pee"><span>おしっこ</span></label>
+        <label><input type="radio" name="diaper" value="poo"><span>うんち</span></label>
+        <label><input type="radio" name="diaper" value="both"><span>両方</span></label>
+      </fieldset>
+      <label>メモ（任意）
+        <input type="text" name="note" maxlength="100" placeholder="例: よく飲んだ、ゆるめ">
+      </label>
+      <div class="actions">
+        <button type="button" class="btn danger edit-only" data-action="care-delete">削除</button>
+        <button type="button" class="btn ghost" data-action="close-dialog">閉じる</button>
+        <button type="submit" class="btn primary edit-only">保存</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="onboarding" class="sheet onboarding" aria-labelledby="ob-title">
+    <form id="onboarding-form" method="dialog">
+      <div class="ob-dots" aria-hidden="true"><span></span><span></span><span></span></div>
+      <section data-step="1">
+        <div class="welcome-mark"><span data-icon="logo"></span></div>
+        <h2 id="ob-title">すくすくノートへようこそ</h2>
+        <p class="muted">妊娠中から子どもの成長まで、ひとつのノートに残せます。</p>
+        <ul class="ob-features">
+          <li><span data-icon="calendar"></span><div><strong>週数・健診・予防接種</strong><small>今日が何週か、次の健診や接種の時期がすぐ分かります</small></div></li>
+          <li><span data-icon="growth"></span><div><strong>成長の記録と写真</strong><small>発育曲線、授乳・おむつ・ねんね、月齢フォト</small></div></li>
+          <li><span data-icon="users"></span><div><strong>家族と共有</strong><small>パスキーで安全に。見るだけの家族も招待できます</small></div></li>
+        </ul>
+        <div class="actions">
+          <button type="button" class="btn ghost" data-action="ob-skip">あとで</button>
+          <button type="button" class="btn primary" data-action="ob-next" autofocus>はじめる</button>
+        </div>
+      </section>
+      <section data-step="2" hidden>
+        <h2>赤ちゃんのこと</h2>
+        <div class="ob-stage">
+          <label><input type="radio" name="stage" value="pregnant" checked><span>妊娠中</span></label>
+          <label><input type="radio" name="stage" value="born"><span>生まれている</span></label>
+        </div>
+        <label>呼び名（任意・胎児ネームでも）
+          <input type="text" name="name" maxlength="20" placeholder="例: まめ">
+        </label>
+        <label><span id="ob-date-label">出産予定日</span>
+          <input type="date" name="date">
+        </label>
+        <p class="muted small" id="ob-date-hint">予定日が分からないときは空欄のまま進み、あとで「設定」から最終月経の開始日で計算できます。</p>
+        <div class="actions">
+          <button type="button" class="btn ghost" data-action="ob-back">戻る</button>
+          <button type="button" class="btn primary" data-action="ob-next">次へ</button>
+        </div>
+      </section>
+      <section data-step="3" hidden>
+        <h2>家族と一緒に使う</h2>
+        <p>パートナーや祖父母を招待すると、写真や成長の記録を一緒に見られます。招待はいつでも「設定 → 家族共有」からできます。</p>
+        <p class="muted small">ひとりで使う場合、記録はこの端末の中だけに保存されます。ときどき「設定 → データ」から ZIP で保存しておくと安心です。</p>
+        <div class="actions">
+          <button type="button" class="btn ghost" data-action="ob-family">家族共有を設定</button>
+          <button type="submit" class="btn primary">ノートをひらく</button>
+        </div>
+      </section>
+    </form>
+  </dialog>
+
+  <dialog id="gear-dialog" class="sheet">
+    <form id="gear-form" method="dialog">
+      <h2 id="gear-title">候補を追加</h2>
+      <input type="hidden" name="id">
+      <label>分類
+        <select name="category"></select>
+      </label>
+      <label>商品名
+        <input type="text" name="name" required maxlength="80" placeholder="商品名・型番">
+      </label>
+      <div class="row2">
+        <label>メーカー
+          <input type="text" name="maker" maxlength="60">
+        </label>
+        <label>価格（円）
+          <input type="text" name="price" inputmode="numeric" maxlength="12" placeholder="例: 12800">
+        </label>
+      </div>
+      <div class="row2">
+        <label>評価
+          <select name="rating">
+            <option value="0">なし</option>
+            <option value="5">★★★★★</option>
+            <option value="4">★★★★</option>
+            <option value="3">★★★</option>
+            <option value="2">★★</option>
+            <option value="1">★</option>
+          </select>
+        </label>
+        <label>状態
+          <select name="status">
+            <option value="candidate">候補</option>
+            <option value="decided">これに決定</option>
+            <option value="bought">購入済み</option>
+          </select>
+        </label>
+      </div>
+      <label>特徴・機能
+        <textarea name="features" rows="3" maxlength="500" placeholder="重さ、対象月齢、たたみやすさなど"></textarea>
+      </label>
+      <label>商品ページのリンク（任意）
+        <input type="url" name="link" maxlength="500" placeholder="https://">
+      </label>
+      <label>メモ（任意）
+        <input type="text" name="note" maxlength="200" placeholder="お店で試した感想、譲ってもらう予定など">
+      </label>
+      <div class="actions">
+        <button type="button" class="btn danger ghost edit-only" data-action="delete-gear" hidden>削除</button>
+        <button type="button" class="btn ghost" data-action="close-dialog">閉じる</button>
+        <button type="submit" class="btn primary edit-only">保存</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="vx-dialog" class="sheet">
+    <form id="vx-form" method="dialog">
+      <h2 id="vx-title">予防接種</h2>
+      <input type="hidden" name="vaccineId">
+      <input type="hidden" name="dose">
+      <p class="muted small" id="vx-hint"></p>
+      <div class="row2">
+        <label>予約した日
+          <input type="date" name="plannedDate">
+        </label>
+        <label>時間（任意）
+          <input type="time" name="time">
+        </label>
+      </div>
+      <label>受けた日
+        <input type="date" name="doneDate">
+      </label>
+      <label>メモ（任意）
+        <input type="text" name="note" maxlength="100" placeholder="病院、ワクチンの種類など">
+      </label>
+      <label class="toggle"><input type="checkbox" name="skipped"> この回は受けない（不要・別のワクチンにしたなど）</label>
+      <div class="actions">
+        <button type="button" class="btn ghost" data-action="close-dialog">閉じる</button>
+        <button type="submit" class="btn primary edit-only">保存</button>
       </div>
     </form>
   </dialog>
@@ -233,6 +404,22 @@
 
   <dialog id="account" class="sheet">
     <div id="account-body"></div>
+  </dialog>
+
+  <dialog id="slideshow" class="viewer slideshow" aria-label="月齢フォトのスライドショー">
+    <div class="viewer-top">
+      <div class="slide-bar"><span id="slide-progress"></span></div>
+      <button class="icon-btn" data-action="close-dialog" aria-label="閉じる"><span data-icon="close"></span></button>
+    </div>
+    <div class="viewer-body">
+      <button class="icon-btn nav" data-action="slide-prev" aria-label="前へ"><span data-icon="chevronLeft"></span></button>
+      <img id="slide-img" alt="">
+      <button class="icon-btn nav" data-action="slide-next" aria-label="次へ"><span data-icon="chevronRight"></span></button>
+    </div>
+    <div class="slide-caption">
+      <div><strong id="slide-label"></strong><span id="slide-date"></span></div>
+      <button class="icon-btn" data-action="slide-toggle" aria-label="一時停止"></button>
+    </div>
   </dialog>
 
   <dialog id="viewer" class="viewer">

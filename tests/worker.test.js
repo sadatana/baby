@@ -374,3 +374,97 @@ test('push: family members are notified when someone adds a record', async () =>
   assert.equal((await papa.call('DELETE', '/api/push/subscribe', { endpoint: sub.endpoint })).status, 200);
   assert.equal((await env.DB.prepare('SELECT COUNT(*) AS n FROM push_subscriptions').first()).n, 0);
 });
+
+test('reminders: the day before an appointment or planned vaccination, family members are notified', async () => {
+  const { mom, gid, join } = await family();
+  const papa = await join('viewer', 'パパ');
+  const sent = [];
+  env.PUSH_FETCH = async (url, init) => {
+    sent.push({ url, init });
+    return new Response(null, { status: 201 });
+  };
+  const subMom = await fakeBrowserSubscription('https://fcm.googleapis.com/fcm/send/mom');
+  const subPapa = await fakeBrowserSubscription('https://fcm.googleapis.com/fcm/send/papa');
+  await mom.call('POST', '/api/push/subscribe', { endpoint: subMom.endpoint, keys: subMom.keys });
+  await papa.call('POST', '/api/push/subscribe', { endpoint: subPapa.endpoint, keys: subPapa.keys });
+  sent.length = 0;
+
+  // 2026-12-20 09:00 JST に実行 → 翌日 2026-12-21 の予定
+  const now = Date.parse('2026-12-20T00:00:00Z');
+  await mom.sync(gid, [
+    change('appointment', 'a1', { id: 'a1', title: '妊婦健診 第13回', date: '2026-12-21', time: '10:30' }),
+    change('appointment', 'a2', { id: 'a2', title: '済んだ予定', date: '2026-12-21', done: true }),
+    change('appointment', 'a3', { id: 'a3', title: '来週', date: '2026-12-28' }),
+    change('vaccine', 'vx.c1.pcv.0', { id: 'vx.c1.pcv.0', label: '小児用肺炎球菌 1回目', plannedDate: '2026-12-21' }),
+  ]);
+  sent.length = 0; // 追加の通知（家族への新着通知）は数えない
+  const waits = [];
+  await worker.scheduled({ scheduledTime: now }, env, { waitUntil: (p) => waits.push(p) });
+  await Promise.all(waits);
+  assert.deepEqual(sent.map((s) => s.url).sort(), [subMom.endpoint, subPapa.endpoint].sort());
+  const payload = JSON.parse(await decrypt(sent.find((s) => s.url === subPapa.endpoint).init.body, subPapa));
+  assert.equal(payload.body, '明日の予定: 妊婦健診 第13回 10:30、予防接種 小児用肺炎球菌 1回目');
+  assert.equal(payload.url, '/#lists');
+
+  // 予定がない日は送らない
+  sent.length = 0;
+  await worker.scheduled({ scheduledTime: Date.parse('2026-12-22T00:00:00Z') }, env, null);
+  assert.equal(sent.length, 0);
+});
+
+test('labor alert: family is told when timing starts and when contractions are 10 minutes apart (opt-in)', async () => {
+  const { mom, gid, join } = await family();
+  const papa = await join('viewer', 'パパ');
+  const sent = [];
+  env.PUSH_FETCH = async (url, init) => {
+    sent.push({ url, init });
+    return new Response(null, { status: 201 });
+  };
+  const sub = await fakeBrowserSubscription();
+  await papa.call('POST', '/api/push/subscribe', { endpoint: sub.endpoint, keys: sub.keys });
+  const t0 = Date.now() - 60 * 60 * 1000;
+  const c = (i, minutes) => change('contraction', `c${i}`, { id: `c${i}`, start: t0 + minutes * 60 * 1000, end: t0 + minutes * 60 * 1000 + 45000 });
+
+  // オフのときは送らない
+  await mom.sync(gid, [c(0, -200)]);
+  assert.equal(sent.length, 0);
+
+  await mom.sync(gid, [change('share', mom.id, { id: mom.id, laborAlert: true })]);
+  await mom.sync(gid, [c(1, 0)]);
+  assert.equal(sent.length, 1);
+  let payload = JSON.parse(await decrypt(sent[0].init.body, sub));
+  assert.equal(payload.body, 'ママさんが陣痛の計測を始めました');
+  assert.equal(sent[0].init.headers.Urgency, 'high');
+
+  await mom.sync(gid, [c(2, 15)]);
+  await mom.sync(gid, [c(3, 25)]);
+  assert.equal(sent.length, 1);
+  await mom.sync(gid, [c(4, 33)]); // 平均 11 分
+  assert.equal(sent.length, 1);
+  await mom.sync(gid, [c(5, 40)]); // 直近 5 回の平均 10 分 → お知らせ
+  assert.equal(sent.length, 2);
+  payload = JSON.parse(await decrypt(sent[1].init.body, sub));
+  assert.equal(payload.body, 'ママさんの陣痛の間隔が10分以内になりました');
+  // 続けて記録しても、同じお知らせは繰り返さない
+  await mom.sync(gid, [c(6, 47)]);
+  await mom.sync(gid, [c(7, 54)]);
+  assert.equal(sent.length, 2);
+});
+
+test('new shared record types (care, vaccine, gear) follow baby-record permissions', async () => {
+  const { mom, gid, join } = await family();
+  const papa = await join('editor', 'パパ');
+  const grandma = await join('viewer', 'ばあば');
+  const recs = [
+    change('care', 'k1', { id: 'k1', kind: 'diaper', at: Date.now(), diaper: 'pee' }),
+    change('vaccine', 'vx.c1.bcg.0', { id: 'vx.c1.bcg.0', plannedDate: '2027-03-01' }),
+    change('gear', 'g1', { id: 'g1', category: 'stroller', name: 'X', status: 'candidate' }),
+  ];
+  const ok = await papa.sync(gid, recs);
+  assert.deepEqual(ok.body.results.map((r) => r.status), ['ok', 'ok', 'ok']);
+  const denied = await grandma.sync(gid, [change('gear', 'g2', { id: 'g2', name: 'Y' })]);
+  assert.equal(denied.body.results[0].status, 'forbidden');
+  const got = await grandma.call('GET', `/api/groups/${gid}/sync?since=0`);
+  const types = new Set(got.body.records.map((c) => c.type));
+  for (const t of ['care', 'vaccine', 'gear']) assert.ok(types.has(t), t);
+});

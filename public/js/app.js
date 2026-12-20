@@ -17,20 +17,30 @@ import * as store from './store.js';
 import * as media from './media.js';
 import * as api from './api.js';
 import { createSyncEngine } from './sync.js';
-import { createZip, safeName } from './zip.js';
+import { createZip, safeName, readZip } from './zip.js';
+import {
+  daySummary, activeCare, lastCare, agoLabel, durationLabel, careLabel, localDateStr, MILK_PRESETS,
+} from './care.js';
+import { VACCINES, vaccineSchedule, nextVaccines, vaccineDoseId } from './vaccines.js';
+import { onThisDay, monthlySequence } from './memories.js';
+import { GEAR_PHASES, GEAR_CATEGORIES, GEAR_STATUS, gearCategory, gearSummary, gearHighlights, parsePrice, formatYen } from './gear.js';
 import { icon, moodIcon, moodLevel, MOOD_LABELS, hydrateIcons } from './icons.js';
 
 let state = store.load();
 let currentTab = 'home';
 let selectedWeek = null; // 週ごとのガイドで表示中の週
 const ui = {
-  growthView: 'records', // records | guide
+  growthView: 'records', // records | care | guide
+  careDate: null, // お世話の記録で表示する日（null なら今日）
+  milkOpen: false,
   fetalMetric: 'efwG',
   infantMetric: 'weight',
   withFetal: false, // 出生後の体重グラフに妊娠中の推定体重も表示
   albumView: 'timeline', // timeline | photos | milestones
   timelineFilter: 'all',
   momView: 'records', // records | tools
+  listsView: 'plan', // plan | gear | prep
+  gearPhase: 'before',
   momOwner: null, // ママタブで表示する人（null: 自動 / 'me' / ユーザー ID）
   editing: null, // { type, id } 計測記録の編集中
   openComments: new Set(), // コメント欄を開いている記録
@@ -46,6 +56,11 @@ const dialogs = {
   birth: document.getElementById('birth'),
   milestone: document.getElementById('milestone'),
   appt: document.getElementById('appt'),
+  care: document.getElementById('care-dialog'),
+  vx: document.getElementById('vx-dialog'),
+  slideshow: document.getElementById('slideshow'),
+  gear: document.getElementById('gear-dialog'),
+  onboarding: document.getElementById('onboarding'),
   children: document.getElementById('children'),
   viewer: document.getElementById('viewer'),
 };
@@ -321,7 +336,10 @@ function renderHome() {
       <button class="btn primary" data-action="open-birth">誕生を登録する</button>
     </section>` : ''}
 
+    ${laborCard(ga)}
     ${renderQuickActions()}
+    ${nextApptCard(next)}
+    ${memoriesCard()}
 
     <section class="card baby-size" data-action="goto-week" data-week="${info.week}">
       ${sizeVisual(info.week)}
@@ -344,9 +362,57 @@ function renderHome() {
       <p>${esc(info.tip)}</p>
     </section>
 
-    ${nextApptCard(next)}
+    ${ga.week >= 16 ? prepCard() : ''}
 
     ${renderWarningCard()}`;
+}
+
+// 臨月が近づいたら、ホームから陣痛タイマーを使えるように
+function laborCard(ga) {
+  const active = activeContraction();
+  if (ga.week < 36 && !active) return '';
+  const own = momList('contractions', 'me').sort((a, b) => a.start - b.start);
+  const stats = contractionStats(own);
+  return `
+    <section class="card labor-card">
+      <h3>${icon('timer')}陣痛がきたら</h3>
+      <button class="big-btn ${active ? 'stop' : ''} edit-only" data-action="toggle-contraction">${active ? '陣痛おさまった（終了）' : '陣痛きた（開始）'}</button>
+      ${active ? `<p class="live">持続時間 <strong data-live-since="${active.start}">0秒</strong></p>` : ''}
+      ${own.length ? `<p class="small">平均間隔 <strong>${formatDuration(stats.avgIntervalSec)}</strong>・${stats.count}回
+        <button class="linkish small" data-action="goto-mom-tools">記録を見る</button></p>` : '<p class="muted small">痛みが始まったら「開始」、おさまったら「終了」。間隔と持続時間を記録します。</p>'}
+    </section>`;
+}
+
+// 出産の準備の進み具合（入院準備・ベビー用品・手続き）
+function prepCard() {
+  const bagKeys = HOSPITAL_BAG.flatMap((g) => g.items.map((i) => `bag:${i}`));
+  const procKeys = PROCEDURES.flatMap((g) => g.items.map((i) => `proc:${i.title}`));
+  const sum = gearSummary(state.gear);
+  const gearCats = GEAR_CATEGORIES.filter((c) => c.phase === 'before');
+  const rows = [
+    ['prep', '入院準備', bagKeys.filter((k) => state.checks[k]).length, bagKeys.length],
+    ['gear', 'ベビー用品', gearCats.filter((c) => sum.byCategory.get(c.id)?.done).length, gearCats.length],
+    ['prep', '手続き', procKeys.filter((k) => state.checks[k]).length, procKeys.length],
+  ];
+  return `
+    <section class="card prep-card">
+      <h3>${icon('checklist')}出産の準備</h3>
+      ${rows.map(([v, label, done, total]) => `
+        <button class="prep-row" data-action="goto-lists" data-view="${v}">
+          <span>${label}</span><span class="prep-bar"><span style="width:${total ? Math.round((done / total) * 100) : 0}%"></span></span>
+          <strong>${done}/${total}</strong>
+        </button>`).join('')}
+    </section>`;
+}
+
+function todayCareCard() {
+  const s = daySummary(careRecords(), todayStr());
+  return `
+    <section class="card today-care">
+      <h3>${icon('bottle')}今日のお世話<button class="linkish small" data-action="goto-care">記録を見る</button></h3>
+      ${careQuickPanel({ compact: true })}
+      <p class="care-mini">授乳 <strong>${s.feedCount}</strong>回・おむつ <strong>${s.diaperCount}</strong>回・ねんね <strong>${durationLabel(s.sleepMinutes)}</strong></p>
+    </section>`;
 }
 
 function renderBabyHome() {
@@ -371,6 +437,10 @@ function renderBabyHome() {
       <p class="muted small">誕生日: ${formatDateJa(birth)}</p>
     </section>
 
+    ${todayCareCard()}
+    ${nextApptCard(nextScheduled(scheduleRows(), todayStr()))}
+    ${nextVaccineCard()}
+    ${memoriesCard()}
     ${renderQuickActions()}
 
     ${latest ? `
@@ -379,8 +449,6 @@ function renderBabyHome() {
       <p>${esc(latest.date)}（${esc(periodLabel(latest.date))}）</p>
       <p>${growthValues(latest)}</p>
     </section>` : ''}
-
-    ${nextApptCard(nextScheduled(scheduleRows(), todayStr()))}
 
     ${events.length ? `
     <section class="card">
@@ -400,6 +468,66 @@ function renderBabyHome() {
       </ul>
       <p class="muted small">時期は一般的な目安です。発達には個人差があります。</p>
     </section>` : ''}`;
+}
+
+// ---------- ふりかえり ----------
+
+function memoriesCard() {
+  // 昔のもの（◯年前）から順に、最大 3 つ
+  const groups = onThisDay(mine(state.media), todayStr()).reverse().slice(0, 3);
+  if (!groups.length) return '';
+  return `
+    <section class="card memories">
+      <h3>${icon('image')}今日のふりかえり</h3>
+      ${groups.map((g) => `
+        <p class="memory-label"><strong>${esc(g.label)}</strong><span class="muted small">${formatDateJa(parseDate(g.date))}・${esc(periodLabel(g.date))}</span></p>
+        <div class="memory-strip">${g.items.slice(0, 6).map((m) => photoThumb(m.id)).join('')}</div>`).join('')}
+    </section>`;
+}
+
+let slides = [];
+let slideIndex = 0;
+let slideTimer = null;
+let slidePlaying = true;
+const SLIDE_MS = 2600;
+
+function openSlideshow() {
+  slides = monthlySequence(mine(state.media), child(), photoMonthOf);
+  if (!slides.length) {
+    toast('月齢フォトがまだありません');
+    return;
+  }
+  slideIndex = 0;
+  slidePlaying = true;
+  dialogs.slideshow.showModal();
+  showSlide();
+}
+
+async function showSlide() {
+  clearTimeout(slideTimer);
+  const s = slides[slideIndex];
+  if (!s || !dialogs.slideshow.open) return;
+  const img = document.getElementById('slide-img');
+  document.getElementById('slide-label').textContent = photoMonthLabel(s.pm);
+  document.getElementById('slide-date').textContent = formatDateJa(parseDate(s.media.takenAt));
+  document.getElementById('slide-progress').style.width = `${((slideIndex + 1) / slides.length) * 100}%`;
+  dialogs.slideshow.querySelector('[data-action="slide-toggle"]').innerHTML = icon(slidePlaying ? 'pause' : 'play');
+  dialogs.slideshow.querySelector('[data-action="slide-toggle"]').setAttribute('aria-label', slidePlaying ? '一時停止' : '再生');
+  img.classList.remove('in');
+  const url = await media.fileUrl(s.media.id, 'full').catch(() => null);
+  if (slides[slideIndex] !== s) return;
+  if (url) img.src = url;
+  requestAnimationFrame(() => img.classList.add('in'));
+  // 次の写真を先に読み込んでおく
+  const next = slides[slideIndex + 1];
+  if (next) media.fileUrl(next.media.id, 'full').catch(() => null);
+  if (slidePlaying && slideIndex < slides.length - 1) slideTimer = setTimeout(() => stepSlide(1), SLIDE_MS);
+  else if (slideIndex >= slides.length - 1) slidePlaying = false;
+}
+
+function stepSlide(delta) {
+  slideIndex = Math.min(slides.length - 1, Math.max(0, slideIndex + delta));
+  showSlide();
 }
 
 function renderQuickActions() {
@@ -426,7 +554,11 @@ function sizeVisual(week) {
 function scheduleRows() {
   const due = dueDate();
   const standard = due && !isBorn(child()) ? checkupSchedule(due) : [];
-  return mergeSchedule(standard, mine(state.appointments), state.checkups);
+  // 予約した予防接種も予定として並べる
+  const vx = mine(state.vaccines).filter((v) => v.plannedDate && !v.skipped).map((v) => ({
+    id: v.id, date: v.plannedDate, time: v.time || '', title: `予防接種 ${v.label}`, note: v.note || '', slot: null, done: !!v.doneDate, vaccine: true,
+  }));
+  return mergeSchedule(standard, [...mine(state.appointments), ...vx], state.checkups);
 }
 
 const rowDate = (r) => (r.date ? parseDate(r.date) : r.estimate);
@@ -466,8 +598,9 @@ function renderSchedule() {
           ${rows.map((r) => {
     const d = rowDate(r);
     const past = formatDate(d) < t;
-    const check = r.slot != null
-      ? `data-action="checkup" data-week="${r.slot}"` : `data-action="appt-done" data-id="${esc(r.appointment.id)}"`;
+    const check = r.slot != null ? `data-action="checkup" data-week="${r.slot}"`
+      : r.appointment?.vaccine ? `data-action="vx-done" data-id="${esc(r.appointment.id)}"`
+        : `data-action="appt-done" data-id="${esc(r.appointment.id)}"`;
     return `<li class="${r.done ? 'done' : ''} ${past && !r.done ? 'past' : ''}">
               <label>
                 <input type="checkbox" ${check} ${r.done ? 'checked' : ''} ${canEdit() || r.slot != null ? '' : 'disabled'} aria-label="${esc(r.title)}を済みにする">
@@ -475,7 +608,9 @@ function renderSchedule() {
                   <small class="${r.date ? 'when set' : 'when muted'}">${shortDateJa(d)}${r.date ? (r.time ? ` ${esc(r.time)}` : '') : 'ごろ'}</small>
                   ${r.note ? `<small class="muted">${esc(r.note)}</small>` : ''}</span>
               </label>
-              <button class="btn ghost tiny edit-only" data-action="edit-appt" data-key="${esc(r.key)}" aria-label="${esc(r.title)}の日付を${r.date ? '変更' : '設定'}">${r.date ? '変更' : '設定'}</button>
+              ${r.appointment?.vaccine
+    ? `<button class="btn ghost tiny edit-only" data-action="edit-vx" data-id="${esc(r.appointment.id)}">変更</button>`
+    : `<button class="btn ghost tiny edit-only" data-action="edit-appt" data-key="${esc(r.key)}" aria-label="${esc(r.title)}の日付を${r.date ? '変更' : '設定'}">${r.date ? '変更' : '設定'}</button>`}
             </li>`;
   }).join('')}
         </ul>` : '<p class="muted">予定はまだありません。</p>'}
@@ -483,6 +618,116 @@ function renderSchedule() {
       </details>
     </section>`;
 }
+
+// ---------- 予防接種 ----------
+
+const VX_STATUS = { done: '済み', planned: '予約', due: '受ける時期', overdue: '時期を過ぎた', upcoming: 'これから', skipped: '受けない' };
+// 今年なら M/D、別の年なら YYYY/M/D
+const mdShort = (ds) => {
+  const [y, m, d] = ds.split('-').map(Number);
+  return y === today().getUTCFullYear() ? `${m}/${d}` : `${y}/${m}/${d}`;
+};
+
+function renderVaccines() {
+  const c = child();
+  if (!isBorn(c)) {
+    return `<section class="card"><details><summary><h2>${icon('shield')}予防接種</h2></summary>
+      <p class="muted small">赤ちゃんが生まれて誕生を登録すると、生年月日から予防接種の時期の目安が表示されます。</p></details></section>`;
+  }
+  const schedule = vaccineSchedule(c, mine(state.vaccines), todayStr());
+  const doneCount = schedule.reduce((n, s) => n + s.doses.filter((d) => d.status === 'done').length, 0);
+  const total = schedule.reduce((n, s) => n + s.doses.filter((d) => !d.optionalDose).length, 0);
+  return `
+    <section class="card">
+      <details open>
+        <summary><h2>${icon('shield')}予防接種 <span class="count">${doneCount}/${total}</span></h2></summary>
+        <p class="muted small">標準的な時期の目安です。実際の時期やワクチンの種類は、自治体の案内とかかりつけ医の指示を優先してください。予約した日を入れると、前日に通知（オンにしている場合）でお知らせします。</p>
+        ${schedule.map((s) => `
+          <div class="vx">
+            <h3>${esc(s.vaccine.name)}${s.vaccine.kind === 'optional' ? '<span class="badge soft">任意</span>' : ''}</h3>
+            ${s.vaccine.note ? `<p class="muted small">${esc(s.vaccine.note)}</p>` : ''}
+            <ul class="vx-doses">
+              ${s.doses.map((d) => `<li class="vx-${d.status}">
+                <span class="vx-label">${esc(d.label)}</span>
+                <span class="vx-when">${d.status === 'done' ? mdShort(d.doneDate)
+    : d.status === 'planned' ? mdShort(d.plannedDate) : `${mdShort(d.from)}〜${mdShort(d.to)}`}</span>
+                <span class="vx-chip">${VX_STATUS[d.status]}</span>
+                <button class="btn ghost tiny edit-only" data-action="edit-vx" data-id="${esc(d.id)}" aria-label="${esc(s.vaccine.name)} ${esc(d.label)}を記録">記録</button>
+              </li>`).join('')}
+            </ul>
+          </div>`).join('')}
+      </details>
+    </section>`;
+}
+
+function nextVaccineCard() {
+  const c = child();
+  if (!isBorn(c)) return '';
+  const next = nextVaccines(vaccineSchedule(c, mine(state.vaccines), todayStr()), 3)
+    .filter((d) => d.status !== 'upcoming' || d.from <= formatDate(addDays(today(), 45)));
+  if (!next.length) return '';
+  return `
+    <section class="card link-card" data-action="goto-tab" data-tab="lists">
+      <h3>${icon('shield')}次の予防接種</h3>
+      <ul class="plain">
+        ${next.map((d) => `<li><strong>${esc(d.vaccine.name)} ${esc(d.label)}</strong>
+          <span class="muted small">${d.status === 'planned' ? `${mdShort(d.plannedDate)} 予約済み` : `目安 ${mdShort(d.from)}〜${mdShort(d.to)}`}${d.status === 'overdue' ? '（時期を過ぎています）' : ''}</span></li>`).join('')}
+      </ul>
+    </section>`;
+}
+
+const vxForm = document.getElementById('vx-form');
+
+function findDose(id) {
+  const c = child();
+  for (const v of VACCINES) {
+    for (let i = 0; i < v.doses.length; i++) if (vaccineDoseId(c.id, v.id, i) === id) return { v, i };
+  }
+  return null;
+}
+
+function openVaccine(id) {
+  const f = findDose(id);
+  if (!f) return;
+  const rec = state.vaccines.find((x) => x.id === id) || {};
+  const row = vaccineSchedule(child(), mine(state.vaccines), todayStr()).find((s) => s.vaccine.id === f.v.id).doses[f.i];
+  vxForm.reset();
+  vxForm.vaccineId.value = f.v.id;
+  vxForm.dose.value = f.i;
+  vxForm.plannedDate.value = rec.plannedDate || '';
+  vxForm.time.value = rec.time || '';
+  vxForm.doneDate.value = rec.doneDate || '';
+  vxForm.note.value = rec.note || '';
+  vxForm.skipped.checked = !!rec.skipped;
+  document.getElementById('vx-title').textContent = `${f.v.name} ${f.v.doses[f.i].label}`;
+  document.getElementById('vx-hint').textContent = `目安: ${formatDateJa(parseDate(row.from))}〜${formatDateJa(parseDate(row.to))}${row.note ? `（${row.note}）` : ''}`;
+  vxForm.querySelectorAll('input').forEach((i) => { i.disabled = !canEdit(); });
+  dialogs.vx.showModal();
+}
+
+vxForm.addEventListener('submit', (e) => {
+  e.preventDefault();
+  const c = child();
+  const v = VACCINES.find((x) => x.id === vxForm.vaccineId.value);
+  const i = Number(vxForm.dose.value);
+  const id = vaccineDoseId(c.id, v.id, i);
+  store.upsert(state.vaccines, {
+    id,
+    childId: c.id,
+    vaccineId: v.id,
+    dose: i,
+    label: `${v.name} ${v.doses[i].label}`,
+    plannedDate: vxForm.plannedDate.value || '',
+    time: vxForm.time.value || '',
+    doneDate: vxForm.doneDate.value || '',
+    note: vxForm.note.value.trim(),
+    skipped: vxForm.skipped.checked,
+  });
+  persist();
+  dialogs.vx.close();
+  render();
+  toast('予防接種を記録しました');
+});
 
 const apptForm = document.getElementById('appt-form');
 
@@ -539,8 +784,13 @@ function renderWarningCard() {
 // ---------- 成長 ----------
 
 function renderGrowth() {
-  const head = segmented('growthView', ui.growthView, [['records', '成長の記録'], ['guide', '週ごとのガイド']]);
+  const born = isBorn(child());
+  if (!born && ui.growthView === 'care') ui.growthView = 'records';
+  const head = segmented('growthView', ui.growthView, [
+    ['records', '成長の記録'], ...(born ? [['care', 'お世話']] : []), ['guide', '週ごとのガイド'],
+  ]);
   if (ui.growthView === 'guide') return head + renderWeeks();
+  if (ui.growthView === 'care') return head + renderCare();
   // 出生後でも、妊娠中の記録を編集するときは健診の記録フォームを表示する
   const fetalForm = !isBorn(child()) || ui.editing?.type === 'fetalRecords';
   return head + (fetalForm ? renderFetal() : renderInfant());
@@ -923,6 +1173,189 @@ function renderInfantChart(c, records, fetal) {
     </section>`;
 }
 
+// ---------- 授乳・おむつ・睡眠（お世話） ----------
+
+const careRecords = () => mine(state.care);
+const careDay = () => ui.careDate || localDateStr(Date.now());
+const hm = (ms) => new Date(ms).toLocaleTimeString('ja-JP', { hour: '2-digit', minute: '2-digit' });
+
+function careIcon(r) {
+  return icon(r.kind === 'sleep' ? 'moon' : r.kind === 'diaper' ? 'drop' : 'bottle');
+}
+
+// お世話のボタンと今日のまとめ（成長タブとホームで使う）
+function careQuickPanel({ compact = false } = {}) {
+  const recs = careRecords();
+  const nursing = activeCare(recs, 'feed');
+  const sleeping = activeCare(recs, 'sleep');
+  const last = lastCare(recs, 'feed');
+  const lastDiaper = lastCare(recs, 'diaper');
+  return `
+    ${nursing ? `<div class="care-live">
+      <span>${icon('bottle')}母乳（${nursing.side === 'L' ? '左' : nursing.side === 'R' ? '右' : ''}）<strong data-live-since="${nursing.at}">0秒</strong></span>
+      <button class="btn primary tiny edit-only" data-action="care-end" data-id="${esc(nursing.id)}">終わり</button>
+    </div>` : ''}
+    ${sleeping ? `<div class="care-live sleep">
+      <span>${icon('moon')}ねんね中 <strong data-live-since="${sleeping.at}">0秒</strong></span>
+      <button class="btn primary tiny edit-only" data-action="care-end" data-id="${esc(sleeping.id)}">起きた</button>
+    </div>` : ''}
+    <div class="care-buttons edit-only">
+      <button class="care-btn" data-action="care-add" data-v="breast-L">${icon('bottle')}<span>母乳 左</span></button>
+      <button class="care-btn" data-action="care-add" data-v="breast-R">${icon('bottle')}<span>母乳 右</span></button>
+      <button class="care-btn ${ui.milkOpen ? 'on' : ''}" data-action="care-add" data-v="bottle" aria-expanded="${ui.milkOpen}">${icon('bottle')}<span>ミルク</span></button>
+      <button class="care-btn" data-action="care-add" data-v="pee">${icon('drop')}<span>おしっこ</span></button>
+      <button class="care-btn" data-action="care-add" data-v="poo">${icon('drop')}<span>うんち</span></button>
+      <button class="care-btn ${sleeping ? 'on' : ''}" data-action="care-add" data-v="sleep">${icon('moon')}<span>${sleeping ? '起きた' : 'ねんね'}</span></button>
+    </div>
+    ${ui.milkOpen ? `<div class="milk-row edit-only">
+      ${MILK_PRESETS.map((ml) => `<button class="pill" data-action="care-milk" data-ml="${ml}">${ml}ml</button>`).join('')}
+      <form data-form="milk" class="milk-custom"><input name="ml" type="number" min="5" max="400" step="5" inputmode="numeric" placeholder="ml" aria-label="ミルクの量 (ml)"><button class="btn primary tiny">記録</button></form>
+    </div>` : ''}
+    ${!compact || last || lastDiaper ? `<p class="care-last muted small">
+      ${last ? `前回の授乳 <strong>${agoLabel(last.at)}</strong>（${hm(last.at)}・${esc(careLabel(last))}）` : 'まだ授乳の記録はありません'}
+      ${lastDiaper ? `<br>前回のおむつ ${agoLabel(lastDiaper.at)}（${hm(lastDiaper.at)}）` : ''}
+    </p>` : ''}`;
+}
+
+function careStats(dateStr) {
+  const s = daySummary(careRecords(), dateStr);
+  return `<div class="stats care-stats">
+    <div><span>授乳</span><strong>${s.feedCount}回</strong><small>${s.bottleMl ? `ミルク ${s.bottleMl}ml` : `母乳 ${s.breastCount}回`}</small></div>
+    <div><span>おむつ</span><strong>${s.diaperCount}回</strong><small>おしっこ ${s.pee}<br>うんち ${s.poo}</small></div>
+    <div><span>ねんね</span><strong>${durationLabel(s.sleepMinutes)}</strong><small>&nbsp;</small></div>
+  </div>`;
+}
+
+function renderCare() {
+  const day = careDay();
+  const todayKey = localDateStr(Date.now());
+  const isToday = day === todayKey;
+  const [y, m, d] = day.split('-').map(Number);
+  const items = careRecords().filter((r) => localDateStr(r.at) === day).sort((a, b) => b.at - a.at);
+  return `
+    ${isToday ? `<section class="card">
+      <h2>${icon('bottle')}お世話の記録</h2>
+      ${careQuickPanel()}
+    </section>` : ''}
+    <section class="card">
+      <div class="day-nav">
+        <button class="icon-btn" data-action="care-day" data-delta="-1" aria-label="前の日">${icon('chevronLeft')}</button>
+        <strong>${isToday ? '今日' : `${m}月${d}日`}<span class="muted small">（${['日', '月', '火', '水', '木', '金', '土'][new Date(y, m - 1, d).getDay()]}）</span></strong>
+        <button class="icon-btn" data-action="care-day" data-delta="1" aria-label="次の日" ${isToday ? 'disabled' : ''}>${icon('chevronRight')}</button>
+      </div>
+      ${careStats(day)}
+      ${items.length ? `<ul class="care-list">
+        ${items.map((r) => `<li>
+          <span class="care-time">${hm(r.at)}</span>
+          <span class="care-kind ${r.kind}">${careIcon(r)}</span>
+          <span class="care-body">${esc(careLabel(r))}${r.note ? `<small class="muted">${esc(r.note)}</small>` : ''}</span>
+          ${byline(r)}
+          <button class="icon-btn small" data-action="care-edit" data-id="${esc(r.id)}" aria-label="開く">${icon('chevronRight')}</button>
+        </li>`).join('')}
+      </ul>` : `<p class="muted small">${isToday ? '上のボタンで記録すると、ここに並びます。' : 'この日の記録はありません。'}</p>`}
+      ${isToday ? '' : '<button class="btn ghost small" data-action="care-day" data-delta="today">今日に戻る</button>'}
+    </section>
+    <p class="muted small center">授乳の間隔や量は赤ちゃんによって違います。気になることは健診や小児科で相談してください。</p>`;
+}
+
+function addCare(rec) {
+  const now = Date.now();
+  store.upsert(state.care, { childId: child().id, at: now, ...rec });
+  persist();
+  render();
+}
+
+function careAction(v) {
+  const recs = careRecords();
+  const now = Date.now();
+  if (v === 'bottle') {
+    ui.milkOpen = !ui.milkOpen;
+    render();
+    return;
+  }
+  if (v === 'breast-L' || v === 'breast-R') {
+    const active = activeCare(recs, 'feed');
+    if (active) store.upsert(state.care, { id: active.id, end: now });
+    addCare({ kind: 'feed', method: 'breast', side: v.slice(-1), end: null });
+    toast(`母乳（${v.endsWith('L') ? '左' : '右'}）を計っています。終わったら「終わり」を押してください`);
+    return;
+  }
+  if (v === 'sleep') {
+    const active = activeCare(recs, 'sleep');
+    if (active) {
+      store.upsert(state.care, { id: active.id, end: now });
+      persist();
+      render();
+      toast(`ねんね ${durationLabel((now - active.at) / 60000)}`);
+    } else {
+      addCare({ kind: 'sleep', end: null });
+      toast('ねんねを記録しています');
+    }
+    return;
+  }
+  addCare({ kind: 'diaper', diaper: v });
+  toast(v === 'pee' ? 'おしっこを記録しました' : 'うんちを記録しました');
+}
+
+const careForm = document.getElementById('care-form');
+const toLocalInput = (ms) => {
+  const d = new Date(ms);
+  const p = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
+};
+
+function openCare(id) {
+  const r = state.care.find((x) => x.id === id);
+  if (!r) return;
+  careForm.reset();
+  careForm.id.value = r.id;
+  careForm.kind.value = r.kind;
+  careForm.at.value = toLocalInput(r.at);
+  careForm.end.value = r.end ? toLocalInput(r.end) : '';
+  careForm.amountMl.value = r.amountMl ?? '';
+  careForm.note.value = r.note || '';
+  const pick = (name, v) => careForm.querySelector(`input[name="${name}"][value="${v ?? ''}"]`)?.click();
+  pick('method', r.method || 'breast');
+  pick('side', r.side || '');
+  pick('diaper', r.diaper || 'pee');
+  showCareFields();
+  document.getElementById('care-title').textContent = { feed: '授乳', diaper: 'おむつ', sleep: 'ねんね' }[r.kind];
+  careForm.querySelectorAll('input').forEach((i) => { i.disabled = !canEdit(); });
+  dialogs.care.showModal();
+}
+
+function showCareFields() {
+  const kind = careForm.kind.value;
+  const bottle = careForm.method.value === 'bottle';
+  const show = { end: kind === 'sleep' || (kind === 'feed' && !bottle), method: kind === 'feed', side: kind === 'feed' && !bottle, amount: kind === 'feed' && bottle, diaper: kind === 'diaper' };
+  careForm.querySelectorAll('[data-care-field]').forEach((el) => { el.hidden = !show[el.dataset.careField]; });
+  careForm.querySelector('[data-care-start-label]').textContent = show.end ? '始めた時刻' : '時刻';
+}
+careForm.addEventListener('change', showCareFields);
+
+careForm.addEventListener('submit', (e) => {
+  e.preventDefault();
+  const at = new Date(careForm.at.value).getTime();
+  const end = careForm.end.value ? new Date(careForm.end.value).getTime() : null;
+  if (!Number.isFinite(at) || (end != null && end < at)) {
+    toast('時刻を確認してください');
+    return;
+  }
+  const kind = careForm.kind.value;
+  const bottle = careForm.method.value === 'bottle';
+  store.upsert(state.care, {
+    id: careForm.id.value,
+    at,
+    end: kind === 'sleep' || (kind === 'feed' && !bottle) ? end : null,
+    ...(kind === 'feed' ? { method: careForm.method.value, side: bottle ? '' : careForm.side.value, amountMl: bottle ? num(careForm.amountMl.value) : null } : {}),
+    ...(kind === 'diaper' ? { diaper: careForm.diaper.value } : {}),
+    note: careForm.note.value.trim(),
+  });
+  persist();
+  dialogs.care.close();
+  render();
+});
+
 // 週ごとのガイド（既存）
 function renderWeeks() {
   const due = dueDate();
@@ -1255,7 +1688,10 @@ function renderMonthly() {
   if (!html) {
     return '<section class="card"><p class="muted">出産予定日か誕生日を設定すると、月ごとの写真を並べて見られます。</p></section>';
   }
-  return `<p class="muted small hint">写真を開いて「月齢フォトにする」を押すと、その月の 1 枚として表示されます。毎月同じ場所・同じ構図で撮ると、成長がよく分かります。</p>${html}`;
+  const count = [...chosen.values()].length;
+  return `<p class="muted small hint">写真を開いて「月齢フォトにする」を押すと、その月の 1 枚として表示されます。毎月同じ場所・同じ構図で撮ると、成長がよく分かります。</p>
+    ${count >= 2 ? `<button class="btn primary slideshow-btn" data-action="open-slideshow">${icon('play')}成長をスライドショーで見る（${count}枚）</button>` : ''}
+    ${html}`;
 }
 
 function renderMilestones() {
@@ -1342,6 +1778,9 @@ function renderShareCard() {
         ${item('weight', '体重')}
         ${item('journal', '日記（「自分だけ」にした日記は共有されません）')}
         ${item('labor', '陣痛・胎動の記録')}
+        <h3 class="sub">陣痛のお知らせ</h3>
+        ${item('laborAlert', '陣痛タイマーで計測を始めたときと、間隔が10分以内になったときに家族へ通知する')}
+        <p class="muted small">家族が「設定」で通知をオンにしている端末に届きます。病院への連絡は、産院の指示に沿ってご自身でも行ってください。</p>
       </details>
     </section>`;
 }
@@ -1379,6 +1818,9 @@ function renderTools(readOnly) {
       <h2>${icon('timer')}陣痛タイマー</h2>
       ${readOnly ? (active ? '<p class="alert">いま陣痛を計測中です</p>' : '') : `
       <p class="muted small">痛みが始まったら「開始」、おさまったら「終了」をタップ。間隔（開始〜次の開始）と持続時間を記録します。</p>
+      ${account() ? (state.shares.find((x) => x.id === account().userId)?.laborAlert
+    ? '<p class="small accent-note">陣痛のお知らせ: オン（計測を始めたときと、間隔が10分以内になったときに家族へ通知します）</p>'
+    : '<p class="muted small">この画面の「家族への共有」で、陣痛のお知らせをオンにできます。</p>') : ''}
       <button class="big-btn ${active ? 'stop' : ''}" data-action="toggle-contraction">
         ${active ? '陣痛おさまった（終了）' : '陣痛きた（開始）'}
       </button>`}
@@ -1529,11 +1971,12 @@ function renderLists() {
   const bagKeys = HOSPITAL_BAG.flatMap((g) => g.items.map((i) => `bag:${i}`));
   const procKeys = PROCEDURES.flatMap((g) => g.items.map((i) => `proc:${i.title}`));
 
-  return `
-    ${renderSchedule()}
-
+  const head = segmented('listsView', ui.listsView, [['plan', '予定・予防接種'], ['gear', 'ベビー用品'], ['prep', '入院・手続き']]);
+  if (ui.listsView === 'gear') return head + renderGear();
+  if (ui.listsView !== 'prep') return head + renderSchedule() + renderVaccines();
+  return `${head}
     <section class="card">
-      <details>
+      <details open>
         <summary><h2>${icon('bag')}入院準備リスト <span class="count">${progressText(bagKeys)}</span></h2></summary>
         ${HOSPITAL_BAG.map((g) => `
           <h3>${esc(g.group)}</h3>
@@ -1557,6 +2000,112 @@ function renderLists() {
     </section>`;
 }
 
+// ---------- ベビー用品の比較 ----------
+
+const safeUrl = (u) => (/^https?:\/\//i.test(u || '') ? u : '');
+const stars = (n) => (n ? `<span class="stars" aria-label="評価 ${n}">${'★'.repeat(n)}<span>${'★'.repeat(5 - n)}</span></span>` : '<span class="muted">-</span>');
+
+function renderGear() {
+  const items = state.gear;
+  const sum = gearSummary(items);
+  const cats = GEAR_CATEGORIES.filter((c) => c.phase === ui.gearPhase);
+  const doneCount = (phase) => GEAR_CATEGORIES.filter((c) => c.phase === phase && sum.byCategory.get(c.id)?.done).length;
+  const totalCount = (phase) => GEAR_CATEGORIES.filter((c) => c.phase === phase && c.id !== 'other').length;
+  const statusLabel = Object.fromEntries(GEAR_STATUS);
+
+  const table = (list) => {
+    const hl = gearHighlights(list);
+    const cell = (fn) => list.map((it) => `<td>${fn(it)}</td>`).join('');
+    return `<div class="table-scroll"><table class="compare">
+      <thead><tr><th></th>${list.map((it) => `<th class="gear-${it.status}">
+        <button class="linkish" data-action="edit-gear" data-id="${esc(it.id)}">${esc(it.name)}</button>
+        <span class="gear-chip">${statusLabel[it.status] || '候補'}</span></th>`).join('')}</tr></thead>
+      <tbody>
+        <tr><th>メーカー</th>${cell((it) => esc(it.maker || '-'))}</tr>
+        <tr><th>価格</th>${cell((it) => (it.price != null ? `<strong>${formatYen(it.price)}</strong>${it.price === hl.cheapest ? '<span class="tag">最安</span>' : ''}` : '<span class="muted">-</span>'))}</tr>
+        <tr><th>評価</th>${cell((it) => `${stars(it.rating)}${hl.best && it.rating === hl.best ? '<span class="tag">高評価</span>' : ''}`)}</tr>
+        <tr><th>特徴</th>${cell((it) => (it.features ? `<span class="pre">${esc(it.features)}</span>` : '<span class="muted">-</span>'))}</tr>
+        <tr><th>メモ</th>${cell((it) => (it.note ? `<span class="pre">${esc(it.note)}</span>` : '<span class="muted">-</span>'))}</tr>
+        <tr><th>リンク</th>${cell((it) => (safeUrl(it.link) ? `<a href="${esc(it.link)}" target="_blank" rel="noopener noreferrer">商品ページ</a>` : '<span class="muted">-</span>'))}</tr>
+      </tbody></table></div>`;
+  };
+
+  return `
+    <section class="card gear-summary">
+      <div class="stats">
+        <div><span>決まった分類</span><strong>${doneCount(ui.gearPhase)}/${totalCount(ui.gearPhase)}</strong></div>
+        <div><span>予算</span><strong>${formatYen(sum.planned) || '0円'}</strong></div>
+        <div><span>購入済み</span><strong>${formatYen(sum.spent) || '0円'}</strong></div>
+      </div>
+      <p class="muted small">候補の商品を分類ごとに登録して、メーカー・価格・特徴を横に並べて比べられます。予算は「これに決定」と「購入済み」の合計です。商品の情報は、お店や公式サイトで確かめて入力してください。家族グループでは全員で見られます。</p>
+      <button class="btn primary small edit-only" data-action="new-gear" data-category="${ui.gearPhase === 'before' ? 'carseat' : 'bouncer'}">${icon('plus')}候補を追加</button>
+    </section>
+    ${chips('gearPhase', ui.gearPhase, GEAR_PHASES)}
+    ${cats.map((c) => {
+      const g = sum.byCategory.get(c.id);
+      const list = g?.items || [];
+      return `<section class="card gear-cat ${g?.done ? 'done' : ''}">
+        <details ${list.length ? 'open' : ''}>
+          <summary><h2>${g?.done ? icon('checkCircle') : icon('circle')}${esc(c.name)}
+            <span class="count">${list.length ? `${list.length}件` : ''}</span></h2></summary>
+          ${g?.done ? `<p class="gear-chosen">${g.chosen.map((it) => `${esc(it.name)}（${statusLabel[it.status]}）`).join('、')}</p>` : ''}
+          ${c.tips ? `<p class="muted small">${esc(c.tips)}</p>` : ''}
+          ${list.length ? table(list) : ''}
+          <button class="btn ghost small edit-only" data-action="new-gear" data-category="${c.id}">${icon('plus')}候補を追加</button>
+        </details>
+      </section>`;
+    }).join('')}`;
+}
+
+const gearForm = document.getElementById('gear-form');
+
+function openGear(id, category) {
+  const it = id ? state.gear.find((x) => x.id === id) : null;
+  gearForm.reset();
+  gearForm.id.value = it?.id || '';
+  gearForm.category.innerHTML = GEAR_PHASES.map(([phase, label]) => `<optgroup label="${label}">${GEAR_CATEGORIES.filter((c) => c.phase === phase)
+    .map((c) => `<option value="${c.id}">${esc(c.name)}</option>`).join('')}</optgroup>`).join('');
+  gearForm.category.value = it ? gearCategory(it.category).id : (category || 'other');
+  gearForm.name.value = it?.name || '';
+  gearForm.maker.value = it?.maker || '';
+  gearForm.price.value = it?.price ?? '';
+  gearForm.rating.value = String(it?.rating || 0);
+  gearForm.status.value = it?.status || 'candidate';
+  gearForm.link.value = it?.link || '';
+  gearForm.features.value = it?.features || '';
+  gearForm.note.value = it?.note || '';
+  document.getElementById('gear-title').textContent = it ? '候補を編集' : '候補を追加';
+  gearForm.querySelector('[data-action="delete-gear"]').hidden = !it;
+  gearForm.querySelectorAll('input, select, textarea').forEach((i) => { i.disabled = !canEdit(); });
+  dialogs.gear.showModal();
+}
+
+gearForm.addEventListener('submit', (e) => {
+  e.preventDefault();
+  const link = gearForm.link.value.trim();
+  if (link && !safeUrl(link)) {
+    toast('リンクは http:// か https:// で始まるアドレスを入れてください');
+    return;
+  }
+  store.upsert(state.gear, {
+    id: gearForm.id.value || uuid(),
+    category: gearForm.category.value,
+    name: gearForm.name.value.trim(),
+    maker: gearForm.maker.value.trim(),
+    price: parsePrice(gearForm.price.value),
+    rating: Number(gearForm.rating.value) || 0,
+    status: gearForm.status.value,
+    link,
+    features: gearForm.features.value.trim(),
+    note: gearForm.note.value.trim(),
+  });
+  persist();
+  dialogs.gear.close();
+  ui.gearPhase = gearCategory(gearForm.category.value).phase;
+  render();
+  toast('保存しました');
+});
+
 // ---------- 描画・ナビゲーション ----------
 
 const RENDERERS = { home: renderHome, growth: renderGrowth, album: renderAlbum, mom: renderMom, lists: renderLists };
@@ -1567,6 +2116,7 @@ function render({ keepScroll = true } = {}) {
   const y = window.scrollY;
   updateChildSwitch();
   view.innerHTML = RENDERERS[currentTab]();
+  view.dataset.tab = currentTab;
   document.querySelectorAll('.tabbar button').forEach((b) => {
     const active = b.dataset.tab === currentTab;
     b.classList.toggle('active', active);
@@ -1596,6 +2146,9 @@ function switchTab(tab) {
   ui.selected.clear();
   if (location.hash !== `#${tab}`) history.replaceState(null, '', `#${tab}`);
   render({ keepScroll: false });
+  view.classList.remove('enter');
+  void view.offsetWidth; // アニメーションをやり直す
+  view.classList.add('enter');
 }
 
 function updateLive() {
@@ -1713,14 +2266,17 @@ async function exportZip() {
           'すくすくノート バックアップ',
           `作成日: ${formatDateJa(today())}`,
           '',
-          'data.json  … 記録のデータ（設定の「バックアップから復元」で読み込めます）',
+          'data.json  … 記録のデータ',
           'photos/    … 写真・動画（子どもごと、撮影日順）',
+          '',
+          'この ZIP は、設定 → データの管理 →「バックアップから復元」でそのまま読み込めます（写真・動画も戻ります）。',
         ].join('\r\n'),
       },
     ];
     const folders = new Map(state.children.map((c, i) => [c.id, safeName(childName(c, i))]));
     const list = [...state.media].sort((a, b) => a.takenAt.localeCompare(b.takenAt));
     let missing = 0;
+    const manifest = {}; // ZIP 内のファイル名 → 写真の ID（復元のときに使う）
     for (let i = 0; i < list.length; i++) {
       const m = list[i];
       toast(`写真・動画を集めています… (${i + 1}/${list.length})`, 0);
@@ -1731,12 +2287,11 @@ async function exportZip() {
       }
       const ext = isVideo(m) ? ({ 'video/quicktime': 'mov', 'video/webm': 'webm' }[blob.type] || 'mp4') : 'jpg';
       const caption = m.caption ? `_${safeName(m.caption).slice(0, 20)}` : '';
-      files.push({
-        name: `photos/${folders.get(m.childId) || 'other'}/${m.takenAt}_${String(m.id).slice(0, 8)}${caption}.${ext}`,
-        data: blob,
-        date: new Date(m.createdAt || Date.now()),
-      });
+      const name = `photos/${folders.get(m.childId) || 'other'}/${m.takenAt}_${String(m.id).slice(0, 8)}${caption}.${ext}`;
+      manifest[name] = m.id;
+      files.push({ name, data: blob, date: new Date(m.createdAt || Date.now()) });
     }
+    files.push({ name: 'files.json', data: JSON.stringify(manifest, null, 2) });
     toast('ZIP ファイルを作成しています…', 0);
     const zip = await createZip(files);
     const a = document.createElement('a');
@@ -1752,18 +2307,67 @@ async function exportZip() {
   }
 }
 
+// バックアップから復元: 記録だけの JSON、または「すべてを ZIP で保存」の ZIP（写真・動画も戻す）
 async function importData(file) {
+  if (busy) return;
+  const isZip = /\.zip$/i.test(file.name) || file.type === 'application/zip';
+  let entries = null;
+  let data;
   try {
-    const data = JSON.parse(await file.text());
+    if (isZip) {
+      entries = await readZip(file);
+      const json = entries.find((e) => e.name === 'data.json');
+      if (!json) throw new Error('invalid');
+      data = JSON.parse(await json.blob.text());
+    } else {
+      data = JSON.parse(await file.text());
+    }
     if (!data || typeof data !== 'object' || !(data.profile || data.children)) throw new Error('invalid');
-    if (!confirm('現在のデータをバックアップの内容で置き換えます。よろしいですか？')) return;
-    state = store.mergeState(data);
-    persist();
-    dialogs.settings.close();
-    render();
-    toast('復元しました');
   } catch {
     toast('バックアップファイルを読み込めませんでした');
+    return;
+  }
+  if (!confirm('今の記録をバックアップの内容で置き換えます。よろしいですか？')) return;
+  busy = true;
+  try {
+    const next = store.mergeState(data);
+    let restored = 0;
+    let failed = 0;
+    if (entries) {
+      const manifestEntry = entries.find((e) => e.name === 'files.json');
+      const manifest = manifestEntry ? JSON.parse(await manifestEntry.blob.text()) : {};
+      const byId = new Map(Object.entries(manifest).map(([name, id]) => [id, name]));
+      const files = new Map(entries.map((e) => [e.name, e]));
+      for (let i = 0; i < next.media.length; i++) {
+        const m = next.media[i];
+        toast(`写真・動画を戻しています… (${i + 1}/${next.media.length})`, 0);
+        // files.json がない古い ZIP は、ファイル名に入っている ID の先頭 8 文字で探す
+        const entry = files.get(byId.get(m.id)) || entries.find((e) => e.name.startsWith('photos/') && e.name.includes(`_${String(m.id).slice(0, 8)}`));
+        if (!entry || entry.compressed) {
+          failed += 1;
+          continue;
+        }
+        try {
+          const ext = entry.name.split('.').pop().toLowerCase();
+          const type = m.kind === 'video' ? ({ mov: 'video/quicktime', webm: 'video/webm' }[ext] || 'video/mp4') : 'image/jpeg';
+          const blob = new Blob([entry.blob], { type });
+          if (m.kind === 'video') await media.importVideo(blob, m.id);
+          else await media.importImage(blob, m.id);
+          restored += 1;
+        } catch {
+          failed += 1;
+        }
+      }
+    }
+    state = next;
+    persist();
+    dialogs.settings.close();
+    render({ keepScroll: false });
+    toast(entries ? `復元しました（写真・動画 ${restored} 件${failed ? `、${failed} 件は戻せませんでした` : ''}）` : '復元しました', 4000);
+  } catch {
+    toast('復元できませんでした', 4000);
+  } finally {
+    busy = false;
   }
 }
 
@@ -1863,7 +2467,7 @@ function deleteChild(id) {
   if (!c || state.children.length < 2) return;
   const counts = ['fetalRecords', 'growthRecords', 'milestones', 'media'].reduce((n, k) => n + state[k].filter((r) => r.childId === id).length, 0);
   if (!confirm(`${c.name || 'この子'}を削除しますか？記録・写真 ${counts} 件もすべて削除され、元に戻せません。`)) return;
-  for (const k of ['fetalRecords', 'growthRecords', 'milestones', 'appointments']) state[k] = state[k].filter((r) => r.childId !== id);
+  for (const k of ['fetalRecords', 'growthRecords', 'milestones', 'appointments', 'care', 'vaccines']) state[k] = state[k].filter((r) => r.childId !== id);
   const mediaIds = state.media.filter((m) => m.childId === id).map((m) => m.id);
   state.media = state.media.filter((m) => m.childId !== id);
   mediaIds.forEach((m) => media.deleteFile(m).catch(() => {}));
@@ -2692,6 +3296,20 @@ const ACTIONS = {
     render();
   },
   'goto-tab': (el) => switchTab(el.dataset.tab),
+  'goto-care': () => {
+    ui.growthView = 'care';
+    ui.careDate = null;
+    switchTab('growth');
+  },
+  'goto-mom-tools': () => {
+    ui.momView = 'tools';
+    ui.momOwner = null;
+    switchTab('mom');
+  },
+  'goto-lists': (el) => {
+    ui.listsView = el.dataset.view;
+    switchTab('lists');
+  },
   'goto-week': (el) => {
     selectedWeek = Number(el.dataset.week);
     ui.growthView = 'guide';
@@ -2730,6 +3348,38 @@ const ACTIONS = {
     persist();
     render();
   },
+  'care-add': (el) => careAction(el.dataset.v),
+  'care-milk': (el) => {
+    ui.milkOpen = false;
+    addCare({ kind: 'feed', method: 'bottle', amountMl: Number(el.dataset.ml) });
+    toast(`ミルク ${el.dataset.ml}ml を記録しました`);
+  },
+  'care-end': (el) => {
+    const r = state.care.find((x) => x.id === el.dataset.id);
+    if (!r) return;
+    store.upsert(state.care, { id: r.id, end: Date.now() });
+    persist();
+    render();
+    toast(`${r.kind === 'sleep' ? 'ねんね' : '母乳'} ${durationLabel((Date.now() - r.at) / 60000)}`);
+  },
+  'care-edit': (el) => openCare(el.dataset.id),
+  'care-delete': () => {
+    if (!confirm('この記録を削除しますか？')) return;
+    store.remove(state, 'care', careForm.id.value);
+    persist();
+    dialogs.care.close();
+    render();
+  },
+  'care-day': (el) => {
+    if (el.dataset.delta === 'today') ui.careDate = null;
+    else {
+      const [y, m, d] = careDay().split('-').map(Number);
+      const next = localDateStr(new Date(y, m - 1, d + Number(el.dataset.delta)).getTime());
+      ui.careDate = next >= localDateStr(Date.now()) ? null : next;
+    }
+    render();
+  },
+  'edit-vx': (el) => openVaccine(el.dataset.id),
   'new-appt': () => openAppt(null),
   'edit-appt': (el) => openAppt(el.dataset.key),
   'delete-appt': () => {
@@ -2801,6 +3451,34 @@ const ACTIONS = {
     rerenderSocial();
   },
   ...FAMILY_ACTIONS,
+  'open-slideshow': () => openSlideshow(),
+  'ob-next': () => {
+    if (obStep === 2 && !obSave()) return;
+    showObStep(obStep + 1);
+  },
+  'ob-back': () => showObStep(obStep - 1),
+  'ob-skip': () => dialogs.onboarding.close(),
+  'ob-family': () => {
+    dialogs.onboarding.close();
+    openSettings('family');
+  },
+  'new-gear': (el) => openGear(null, el.dataset.category),
+  'edit-gear': (el) => openGear(el.dataset.id),
+  'delete-gear': () => {
+    const id = gearForm.id.value;
+    if (!id || !confirm('この候補を削除しますか？')) return;
+    store.remove(state, 'gear', id);
+    persist();
+    dialogs.gear.close();
+    render();
+  },
+  'slide-prev': () => stepSlide(-1),
+  'slide-next': () => stepSlide(1),
+  'slide-toggle': () => {
+    slidePlaying = !slidePlaying;
+    if (slidePlaying && slideIndex >= slides.length - 1) slideIndex = 0;
+    showSlide();
+  },
   'viewer-prev': () => {
     if (viewerIndex > 0) {
       viewerIndex -= 1;
@@ -2919,6 +3597,13 @@ document.addEventListener('change', async (e) => {
     else delete state.checks[el.dataset.key];
     persist();
     render();
+  } else if (action === 'vx-done') {
+    const rec = state.vaccines.find((x) => x.id === el.dataset.id);
+    if (rec) {
+      store.upsert(state.vaccines, { id: rec.id, doneDate: el.checked ? (rec.plannedDate || todayStr()) : '' });
+      persist();
+      render();
+    }
   } else if (action === 'appt-done') {
     store.upsert(state.appointments, { id: el.dataset.id, done: el.checked });
     persist();
@@ -2930,11 +3615,12 @@ document.addEventListener('change', async (e) => {
     render();
   } else if (action === 'share-toggle' && account()) {
     const me = account().userId;
-    const cur = state.shares.find((x) => x.id === me) || { weight: false, journal: false, labor: false };
+    const cur = state.shares.find((x) => x.id === me) || { weight: false, journal: false, labor: false, laborAlert: false };
     store.upsert(state.shares, { ...cur, id: me, [el.dataset.key]: el.checked });
     persist();
     render();
-    toast(el.checked ? '家族に共有しました' : '共有をやめました');
+    if (el.dataset.key === 'laborAlert') toast(el.checked ? '陣痛のお知らせをオンにしました' : '陣痛のお知らせをオフにしました');
+    else toast(el.checked ? '家族に共有しました' : '共有をやめました');
   } else if (action === 'push-toggle') {
     el.disabled = true;
     await setPush(el.checked);
@@ -2987,6 +3673,14 @@ document.addEventListener('submit', (e) => {
   const kind = form.dataset.form;
   if (kind === 'account') {
     submitAccount(form);
+    return;
+  }
+  if (kind === 'milk') {
+    const ml = num(form.ml.value);
+    if (!(ml > 0)) return;
+    ui.milkOpen = false;
+    addCare({ kind: 'feed', method: 'bottle', amountMl: Math.round(ml) });
+    toast(`ミルク ${Math.round(ml)}ml を記録しました`);
     return;
   }
   if (kind === 'add-child') {
@@ -3042,9 +3736,79 @@ accountDialog.addEventListener('close', () => {
   }
 });
 dialogs.milestone.addEventListener('close', () => accountDialog.dispatchEvent(new Event('close')));
+dialogs.slideshow.addEventListener('close', () => {
+  clearTimeout(slideTimer);
+  document.getElementById('slide-img').removeAttribute('src');
+});
 dialogs.viewer.addEventListener('close', () => {
   document.getElementById('viewer-video').pause();
   accountDialog.dispatchEvent(new Event('close'));
+});
+
+// ---------- はじめての案内 ----------
+
+const OB_KEY = 'sukusuku:onboarded';
+const obForm = document.getElementById('onboarding-form');
+let obStep = 1;
+
+function showObStep(n) {
+  obStep = n;
+  obForm.querySelectorAll('[data-step]').forEach((s) => { s.hidden = Number(s.dataset.step) !== n; });
+  obForm.querySelectorAll('.ob-dots span').forEach((d, i) => d.classList.toggle('on', i < n));
+  if (n === 2) updateObStage();
+}
+
+function updateObStage() {
+  const born = obForm.stage.value === 'born';
+  document.getElementById('ob-date-label').textContent = born ? '生年月日' : '出産予定日';
+  document.getElementById('ob-date-hint').hidden = born;
+}
+
+// 端末ではじめて開いたとき（記録がなく、家族グループにも入っていないとき）だけ表示する
+function maybeOnboard(landing) {
+  let seen = true;
+  try {
+    seen = !!localStorage.getItem(OB_KEY);
+  } catch {
+    // 保存できない環境では表示しない
+  }
+  if (seen || landing || account() || hasLocalRecords()) return;
+  showObStep(1);
+  dialogs.onboarding.showModal();
+}
+
+function obSave() {
+  const date = obForm.date.value;
+  const born = obForm.stage.value === 'born';
+  if (date) {
+    const diff = diffDays(parseDate(date), today());
+    if (born ? diff > 0 : diff > 300 || diff < -60) {
+      toast(born ? '生年月日を確認してください' : '出産予定日を確認してください');
+      return false;
+    }
+  } else if (born) {
+    toast('生年月日を入れてください');
+    return false;
+  }
+  const name = obForm.name.value.trim();
+  Object.assign(child(), { name, updatedAt: Date.now(), ...(date ? (born ? { birthDate: date } : { dueDate: date }) : {}) });
+  persist();
+  return true;
+}
+
+obForm.addEventListener('change', (e) => {
+  if (e.target.name === 'stage') updateObStage();
+});
+obForm.addEventListener('submit', () => {
+  dialogs.onboarding.close();
+});
+dialogs.onboarding.addEventListener('close', () => {
+  try {
+    localStorage.setItem(OB_KEY, '1');
+  } catch {
+    // 何もしない
+  }
+  render({ keepScroll: false });
 });
 
 hydrateIcons();
@@ -3057,6 +3821,7 @@ switchTab(RENDERERS[initialTab] || LEGACY_TABS[initialTab] ? initialTab : 'home'
 
 // 家族共有: 起動時・画面に戻ったとき・オンラインになったとき・1分ごとに同期
 handleLanding(landingHash);
+maybeOnboard(/^#(invite|link)=/.test(landingHash));
 if (account()) {
   syncEngine.run();
   loadMembers();
