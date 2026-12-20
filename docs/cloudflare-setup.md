@@ -89,6 +89,12 @@ Cloudflare ダッシュボード → **Workers & Pages** を開き、最初に�
 `VAPID_PUBLIC_KEY`（非圧縮公開鍵の base64url）と `VAPID_PRIVATE_KEY`（秘密鍵の JWK を JSON 文字列で）を **Secret** として登録してください。
 鍵を変えると、それまでにオンにした通知は届かなくなります（各端末で通知をオンにし直すと戻ります）。
 
+### 予定の前日通知（Cron）
+
+`wrangler.jsonc` の `triggers.crons`（`0 0 * * *` = 毎日 9:00 JST）で、翌日に予定（健診・通院）や予約した予防接種がある家族へ通知を送ります。
+公開（`wrangler deploy`）するだけで有効になり、追加の設定は不要です。Cloudflare ダッシュボードの Workers & Pages → maternity-app → **Settings → Trigger Events** で確認できます。
+通知の送り元（VAPID の subject）は `vars.APP_ORIGIN` のホスト名から作ります。独自ドメインにした場合は `APP_ORIGIN` も書き換えてください（または Secret `VAPID_SUBJECT` に `mailto:` のアドレスを登録）。
+
 ## 5. GitHub Pages からの移行（済み）
 
 アプリは Cloudflare だけで公開しています。以前の GitHub Pages のアドレス（https://sadatana.github.io/baby/）は、`.github/workflows/pages.yml` が新しいアドレスへの案内ページ（`pages/index.html`）を公開しています。
