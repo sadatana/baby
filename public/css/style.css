@@ -1137,3 +1137,29 @@ dialog.sheet[open] { animation: sheet-in 0.24s cubic-bezier(0.2, 0.8, 0.2, 1); }
   .view[data-tab="home"] > .hero, .view[data-tab="home"] > .welcome { column-span: all; }
   .view[data-tab="lists"], .view[data-tab="growth"] { max-width: 820px; }
 }
+
+/* ---------- 食事・栄養 ---------- */
+.nutrition-summary h2 { margin: 2px 0 10px; }
+.nutrition-summary > p.muted:first-child { margin: 0; }
+.nutrition-energy { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 10px; }
+.nutrition-energy > div { background: var(--surface-2); border-radius: var(--radius-sm); padding: 10px 12px; display: flex; flex-direction: column; gap: 2px; }
+.nutrition-energy span { font-size: 0.78rem; color: var(--muted); }
+.nutrition-energy strong { font-size: 1.15rem; font-variant-numeric: tabular-nums; }
+.tips-list { margin: 8px 0 0; padding-left: 1.2em; font-size: 0.88rem; }
+.tips-list li { margin-bottom: 4px; }
+.nutrients { list-style: none; padding: 0; margin: 8px 0 0; }
+.nutrients > li { padding: 10px 0; border-top: 1px solid var(--border); }
+.nutrients > li:first-child { border-top: 0; }
+.nutrients p { margin: 4px 0 0; }
+.nutrient-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
+.nutrient-amount { font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.nutrient-amount em, .extra-note { font-style: normal; font-size: 0.75rem; font-weight: 700; color: var(--accent-strong); background: var(--accent-soft); border-radius: 999px; padding: 1px 7px; margin-left: 6px; }
+.extra-note { margin: 0 2px; }
+.section-title { margin: 18px 4px 4px; }
+.section-title + p { margin: 0 4px 10px; }
+.meal-head { display: flex; justify-content: space-between; align-items: baseline; }
+.meal-head h3 { margin: 0; }
+.meal-card p { margin: 6px 0; }
+.meal-examples { margin: 0; padding-left: 1.2em; font-size: 0.88rem; }
+.meal-examples li { margin-bottom: 3px; }
+.nutrition-sources { margin: 4px 4px 16px; line-height: 1.6; }
