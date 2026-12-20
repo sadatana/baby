@@ -23,6 +23,7 @@ import {
 } from './care.js';
 import { VACCINES, vaccineSchedule, nextVaccines, vaccineDoseId } from './vaccines.js';
 import { onThisDay, monthlySequence } from './memories.js';
+import { GEAR_PHASES, GEAR_CATEGORIES, GEAR_STATUS, gearCategory, gearSummary, gearHighlights, parsePrice, formatYen } from './gear.js';
 import { icon, moodIcon, moodLevel, MOOD_LABELS, hydrateIcons } from './icons.js';
 
 let state = store.load();
@@ -38,6 +39,8 @@ const ui = {
   albumView: 'timeline', // timeline | photos | milestones
   timelineFilter: 'all',
   momView: 'records', // records | tools
+  listsView: 'plan', // plan | gear | prep
+  gearPhase: 'before',
   momOwner: null, // ママタブで表示する人（null: 自動 / 'me' / ユーザー ID）
   editing: null, // { type, id } 計測記録の編集中
   openComments: new Set(), // コメント欄を開いている記録
@@ -56,6 +59,7 @@ const dialogs = {
   care: document.getElementById('care-dialog'),
   vx: document.getElementById('vx-dialog'),
   slideshow: document.getElementById('slideshow'),
+  gear: document.getElementById('gear-dialog'),
   children: document.getElementById('children'),
   viewer: document.getElementById('viewer'),
 };
@@ -1916,12 +1920,12 @@ function renderLists() {
   const bagKeys = HOSPITAL_BAG.flatMap((g) => g.items.map((i) => `bag:${i}`));
   const procKeys = PROCEDURES.flatMap((g) => g.items.map((i) => `proc:${i.title}`));
 
-  return `
-    ${renderSchedule()}
-    ${renderVaccines()}
-
+  const head = segmented('listsView', ui.listsView, [['plan', '予定・予防接種'], ['gear', 'ベビー用品'], ['prep', '入院・手続き']]);
+  if (ui.listsView === 'gear') return head + renderGear();
+  if (ui.listsView !== 'prep') return head + renderSchedule() + renderVaccines();
+  return `${head}
     <section class="card">
-      <details>
+      <details open>
         <summary><h2>${icon('bag')}入院準備リスト <span class="count">${progressText(bagKeys)}</span></h2></summary>
         ${HOSPITAL_BAG.map((g) => `
           <h3>${esc(g.group)}</h3>
@@ -1944,6 +1948,112 @@ function renderLists() {
       </details>
     </section>`;
 }
+
+// ---------- ベビー用品の比較 ----------
+
+const safeUrl = (u) => (/^https?:\/\//i.test(u || '') ? u : '');
+const stars = (n) => (n ? `<span class="stars" aria-label="評価 ${n}">${'★'.repeat(n)}<span>${'★'.repeat(5 - n)}</span></span>` : '<span class="muted">-</span>');
+
+function renderGear() {
+  const items = state.gear;
+  const sum = gearSummary(items);
+  const cats = GEAR_CATEGORIES.filter((c) => c.phase === ui.gearPhase);
+  const doneCount = (phase) => GEAR_CATEGORIES.filter((c) => c.phase === phase && sum.byCategory.get(c.id)?.done).length;
+  const totalCount = (phase) => GEAR_CATEGORIES.filter((c) => c.phase === phase && c.id !== 'other').length;
+  const statusLabel = Object.fromEntries(GEAR_STATUS);
+
+  const table = (list) => {
+    const hl = gearHighlights(list);
+    const cell = (fn) => list.map((it) => `<td>${fn(it)}</td>`).join('');
+    return `<div class="table-scroll"><table class="compare">
+      <thead><tr><th></th>${list.map((it) => `<th class="gear-${it.status}">
+        <button class="linkish" data-action="edit-gear" data-id="${esc(it.id)}">${esc(it.name)}</button>
+        <span class="gear-chip">${statusLabel[it.status] || '候補'}</span></th>`).join('')}</tr></thead>
+      <tbody>
+        <tr><th>メーカー</th>${cell((it) => esc(it.maker || '-'))}</tr>
+        <tr><th>価格</th>${cell((it) => (it.price != null ? `<strong>${formatYen(it.price)}</strong>${it.price === hl.cheapest ? '<span class="tag">最安</span>' : ''}` : '<span class="muted">-</span>'))}</tr>
+        <tr><th>評価</th>${cell((it) => `${stars(it.rating)}${hl.best && it.rating === hl.best ? '<span class="tag">高評価</span>' : ''}`)}</tr>
+        <tr><th>特徴</th>${cell((it) => (it.features ? `<span class="pre">${esc(it.features)}</span>` : '<span class="muted">-</span>'))}</tr>
+        <tr><th>メモ</th>${cell((it) => (it.note ? `<span class="pre">${esc(it.note)}</span>` : '<span class="muted">-</span>'))}</tr>
+        <tr><th>リンク</th>${cell((it) => (safeUrl(it.link) ? `<a href="${esc(it.link)}" target="_blank" rel="noopener noreferrer">商品ページ</a>` : '<span class="muted">-</span>'))}</tr>
+      </tbody></table></div>`;
+  };
+
+  return `
+    <section class="card gear-summary">
+      <div class="stats">
+        <div><span>決まった分類</span><strong>${doneCount(ui.gearPhase)}/${totalCount(ui.gearPhase)}</strong></div>
+        <div><span>予算</span><strong>${formatYen(sum.planned) || '0円'}</strong></div>
+        <div><span>購入済み</span><strong>${formatYen(sum.spent) || '0円'}</strong></div>
+      </div>
+      <p class="muted small">候補の商品を分類ごとに登録して、メーカー・価格・特徴を横に並べて比べられます。予算は「これに決定」と「購入済み」の合計です。商品の情報は、お店や公式サイトで確かめて入力してください。家族グループでは全員で見られます。</p>
+      <button class="btn primary small edit-only" data-action="new-gear" data-category="${ui.gearPhase === 'before' ? 'carseat' : 'bouncer'}">${icon('plus')}候補を追加</button>
+    </section>
+    ${chips('gearPhase', ui.gearPhase, GEAR_PHASES)}
+    ${cats.map((c) => {
+      const g = sum.byCategory.get(c.id);
+      const list = g?.items || [];
+      return `<section class="card gear-cat ${g?.done ? 'done' : ''}">
+        <details ${list.length ? 'open' : ''}>
+          <summary><h2>${g?.done ? icon('checkCircle') : icon('circle')}${esc(c.name)}
+            <span class="count">${list.length ? `${list.length}件` : ''}</span></h2></summary>
+          ${g?.done ? `<p class="gear-chosen">${g.chosen.map((it) => `${esc(it.name)}（${statusLabel[it.status]}）`).join('、')}</p>` : ''}
+          ${c.tips ? `<p class="muted small">${esc(c.tips)}</p>` : ''}
+          ${list.length ? table(list) : ''}
+          <button class="btn ghost small edit-only" data-action="new-gear" data-category="${c.id}">${icon('plus')}候補を追加</button>
+        </details>
+      </section>`;
+    }).join('')}`;
+}
+
+const gearForm = document.getElementById('gear-form');
+
+function openGear(id, category) {
+  const it = id ? state.gear.find((x) => x.id === id) : null;
+  gearForm.reset();
+  gearForm.id.value = it?.id || '';
+  gearForm.category.innerHTML = GEAR_PHASES.map(([phase, label]) => `<optgroup label="${label}">${GEAR_CATEGORIES.filter((c) => c.phase === phase)
+    .map((c) => `<option value="${c.id}">${esc(c.name)}</option>`).join('')}</optgroup>`).join('');
+  gearForm.category.value = it ? gearCategory(it.category).id : (category || 'other');
+  gearForm.name.value = it?.name || '';
+  gearForm.maker.value = it?.maker || '';
+  gearForm.price.value = it?.price ?? '';
+  gearForm.rating.value = String(it?.rating || 0);
+  gearForm.status.value = it?.status || 'candidate';
+  gearForm.link.value = it?.link || '';
+  gearForm.features.value = it?.features || '';
+  gearForm.note.value = it?.note || '';
+  document.getElementById('gear-title').textContent = it ? '候補を編集' : '候補を追加';
+  gearForm.querySelector('[data-action="delete-gear"]').hidden = !it;
+  gearForm.querySelectorAll('input, select, textarea').forEach((i) => { i.disabled = !canEdit(); });
+  dialogs.gear.showModal();
+}
+
+gearForm.addEventListener('submit', (e) => {
+  e.preventDefault();
+  const link = gearForm.link.value.trim();
+  if (link && !safeUrl(link)) {
+    toast('リンクは http:// か https:// で始まるアドレスを入れてください');
+    return;
+  }
+  store.upsert(state.gear, {
+    id: gearForm.id.value || uuid(),
+    category: gearForm.category.value,
+    name: gearForm.name.value.trim(),
+    maker: gearForm.maker.value.trim(),
+    price: parsePrice(gearForm.price.value),
+    rating: Number(gearForm.rating.value) || 0,
+    status: gearForm.status.value,
+    link,
+    features: gearForm.features.value.trim(),
+    note: gearForm.note.value.trim(),
+  });
+  persist();
+  dialogs.gear.close();
+  ui.gearPhase = gearCategory(gearForm.category.value).phase;
+  render();
+  toast('保存しました');
+});
 
 // ---------- 描画・ナビゲーション ----------
 
@@ -3273,6 +3383,16 @@ const ACTIONS = {
   },
   ...FAMILY_ACTIONS,
   'open-slideshow': () => openSlideshow(),
+  'new-gear': (el) => openGear(null, el.dataset.category),
+  'edit-gear': (el) => openGear(el.dataset.id),
+  'delete-gear': () => {
+    const id = gearForm.id.value;
+    if (!id || !confirm('この候補を削除しますか？')) return;
+    store.remove(state, 'gear', id);
+    persist();
+    dialogs.gear.close();
+    render();
+  },
   'slide-prev': () => stepSlide(-1),
   'slide-next': () => stepSlide(1),
   'slide-toggle': () => {

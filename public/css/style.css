@@ -1057,3 +1057,24 @@ body[data-role="viewer"] .vx-doses li { grid-template-columns: auto 1fr auto; }
 .slide-caption span { color: #a9aeab; font-size: 0.85rem; font-variant-numeric: tabular-nums; }
 .slide-caption .icon-btn { color: #fff; border: 1px solid #3a413f; border-radius: 999px; }
 @media (prefers-reduced-motion: reduce) { .slideshow img { transition: none; } }
+
+/* ---------- ベビー用品の比較 ---------- */
+.gear-summary .stats { margin-bottom: 10px; }
+.gear-cat h2 > .icon { color: var(--faint); }
+.gear-cat.done h2 > .icon { color: var(--accent); }
+.gear-chosen { font-weight: 600; color: var(--accent-strong); margin: 0 0 6px; font-size: 0.9rem; }
+.table-scroll { overflow-x: auto; margin: 10px -16px 12px; padding: 0 16px; -webkit-overflow-scrolling: touch; }
+table.compare { border-collapse: separate; border-spacing: 0; font-size: 0.85rem; }
+table.compare th, table.compare td { padding: 8px 10px; border-bottom: 1px solid var(--border); vertical-align: top; text-align: left; }
+table.compare td, table.compare thead th { min-width: 132px; max-width: 200px; }
+table.compare tbody th { width: 4.5em; position: sticky; left: 0; background: var(--surface); color: var(--muted); font-weight: 600; font-size: 0.75rem; white-space: nowrap; z-index: 1; }
+table.compare thead th { font-weight: 650; }
+table.compare thead th:first-child { position: sticky; left: 0; background: var(--surface); }
+table.compare thead th.gear-decided, table.compare thead th.gear-bought { background: var(--accent-soft); border-radius: var(--radius-sm) var(--radius-sm) 0 0; }
+.linkish { background: none; border: none; padding: 0; font: inherit; color: var(--text); text-align: left; cursor: pointer; text-decoration: underline; text-decoration-color: var(--border); text-underline-offset: 3px; }
+.gear-chip { display: block; margin-top: 4px; font-size: 0.7rem; font-weight: 600; color: var(--muted); }
+.gear-decided .gear-chip, .gear-bought .gear-chip { color: var(--accent-strong); }
+.tag { display: inline-block; margin-left: 6px; font-size: 0.66rem; font-weight: 700; padding: 0 6px; border-radius: 999px; background: var(--accent-soft); color: var(--accent-strong); vertical-align: 1px; }
+.stars { color: #d8a23a; letter-spacing: 1px; white-space: nowrap; }
+.stars span { color: var(--border); }
+.pre { white-space: pre-wrap; word-break: break-word; }

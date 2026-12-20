@@ -213,6 +213,60 @@
     </form>
   </dialog>
 
+  <dialog id="gear-dialog" class="sheet">
+    <form id="gear-form" method="dialog">
+      <h2 id="gear-title">候補を追加</h2>
+      <input type="hidden" name="id">
+      <label>分類
+        <select name="category"></select>
+      </label>
+      <label>商品名
+        <input type="text" name="name" required maxlength="80" placeholder="商品名・型番">
+      </label>
+      <div class="row2">
+        <label>メーカー
+          <input type="text" name="maker" maxlength="60">
+        </label>
+        <label>価格（円）
+          <input type="text" name="price" inputmode="numeric" maxlength="12" placeholder="例: 12800">
+        </label>
+      </div>
+      <div class="row2">
+        <label>評価
+          <select name="rating">
+            <option value="0">なし</option>
+            <option value="5">★★★★★</option>
+            <option value="4">★★★★</option>
+            <option value="3">★★★</option>
+            <option value="2">★★</option>
+            <option value="1">★</option>
+          </select>
+        </label>
+        <label>状態
+          <select name="status">
+            <option value="candidate">候補</option>
+            <option value="decided">これに決定</option>
+            <option value="bought">購入済み</option>
+          </select>
+        </label>
+      </div>
+      <label>特徴・機能
+        <textarea name="features" rows="3" maxlength="500" placeholder="重さ、対象月齢、たたみやすさなど"></textarea>
+      </label>
+      <label>商品ページのリンク（任意）
+        <input type="url" name="link" maxlength="500" placeholder="https://">
+      </label>
+      <label>メモ（任意）
+        <input type="text" name="note" maxlength="200" placeholder="お店で試した感想、譲ってもらう予定など">
+      </label>
+      <div class="actions">
+        <button type="button" class="btn danger ghost edit-only" data-action="delete-gear" hidden>削除</button>
+        <button type="button" class="btn ghost" data-action="close-dialog">閉じる</button>
+        <button type="submit" class="btn primary edit-only">保存</button>
+      </div>
+    </form>
+  </dialog>
+
   <dialog id="vx-dialog" class="sheet">
     <form id="vx-form" method="dialog">
       <h2 id="vx-title">予防接種</h2>
