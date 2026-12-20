@@ -114,21 +114,32 @@ test('fetal EFW standard interpolation', () => {
   assert.equal(fetalEfwSd(40, 3125), 0);
 });
 
-test('infant percentiles use WHO standards (0-36 months)', () => {
-  const birth = infantPercentilesAt('weight', 'male', 0);
-  assert.equal(birth[3], 3.35); // WHO 男児 出生時 体重中央値 3.3kg
-  assert.equal(infantPercentilesAt('length', 'female', 12)[3], 74); // WHO 女児 12ヶ月 身長中央値 74.0cm
-  assert.equal(infantPercentilesAt('head', 'male', 36)[3], 49.46);
-  assert.equal(infantPercentilesAt('weight', 'male', 37), null);
+test('infant percentiles use the Japanese R5 survey (母子手帳と同じ基準)', () => {
+  // こども家庭庁「令和5年乳幼児身体発育調査」表1〜3 の値
+  assert.deepEqual(infantPercentilesAt('weight', 'male', 0), [2.32, 2.58, 2.8, 3.06, 3.32, 3.56, 3.82]);
+  assert.equal(infantPercentilesAt('weight', 'male', 1.5)[3], 4.8); // 0年1〜2月未満 → 1.5ヶ月
+  assert.equal(infantPercentilesAt('weight', 'male', 15)[3], 9.66); // 1年0〜6月未満 → 15ヶ月
+  assert.equal(infantPercentilesAt('length', 'female', 0)[3], 48.8);
+  assert.equal(infantPercentilesAt('length', 'female', 75)[6], 123.2); // 6年0〜6月未満の 97 パーセンタイル
+  assert.equal(infantPercentilesAt('head', 'female', 33)[0], 46); // 2年6〜12月未満
+  assert.equal(infantPercentilesAt('head', 'male', 34), null); // 頭囲は 2歳半すぎまで
+  assert.equal(infantPercentilesAt('weight', 'male', 76), null);
+  const p30 = infantPercentilesAt('length', 'male', 30 / 30.4375); // 30日
+  assert.equal(Math.round(p30[3] * 10) / 10, 53.4);
   for (const key of ['weight', 'length', 'head']) {
     for (const sex of ['male', 'female']) {
-      assert.equal(INFANT_PERCENTILES[key][sex].length, 37);
-      for (const row of INFANT_PERCENTILES[key][sex]) {
+      const rows = INFANT_PERCENTILES[key][sex];
+      assert.equal(rows[0].month, 0);
+      assert.ok(rows.every((r, i) => i === 0 || r.month > rows[i - 1].month), `${key} ${sex} months`);
+      for (const row of rows) {
         assert.ok(row.p.every((v, i) => i === 0 || v > row.p[i - 1]), `${key} ${sex} ${row.month}`);
       }
     }
   }
-  assert.equal(percentileBand('weight', 'female', 0, 3.23), '50〜75');
+  assert.equal(INFANT_PERCENTILES.weight.male.length, 28);
+  assert.equal(INFANT_PERCENTILES.length.female.length, 24);
+  assert.equal(INFANT_PERCENTILES.head.male.length, 17);
+  assert.equal(percentileBand('weight', 'female', 0, 3.0), '50〜75');
 });
 
 test('infant percentiles interpolate a registered table', () => {
