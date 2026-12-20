@@ -23,6 +23,10 @@ import {
 } from './care.js';
 import { VACCINES, vaccineSchedule, nextVaccines, vaccineDoseId } from './vaccines.js';
 import { onThisDay, monthlySequence } from './memories.js';
+import {
+  NUTRITION_STAGES, nutritionStageOf, ENERGY_BASE, ENERGY_EXTRA, ENERGY_EXAMPLES, NUTRIENTS, nutrientAmount,
+  FOOD_GROUPS, foodGroupServings, MEAL_PLAN, STAGE_TIPS, FOOD_CAUTIONS, NUTRITION_SOURCES,
+} from './nutrition.js';
 import { GEAR_PHASES, GEAR_CATEGORIES, GEAR_STATUS, gearCategory, gearSummary, gearHighlights, parsePrice, formatYen } from './gear.js';
 import { qrSvg } from './qrcode.js';
 import { icon, moodIcon, moodLevel, MOOD_LABELS, hydrateIcons } from './icons.js';
@@ -39,7 +43,8 @@ const ui = {
   withFetal: false, // 出生後の体重グラフに妊娠中の推定体重も表示
   albumView: 'timeline', // timeline | photos | milestones
   timelineFilter: 'all',
-  momView: 'records', // records | tools
+  momView: 'records', // records | tools | food
+  nutritionStage: null, // 食事・栄養で表示する時期（null なら妊娠週数から自動）
   listsView: 'plan', // plan | gear | prep
   gearPhase: 'before',
   momOwner: null, // ママタブで表示する人（null: 自動 / 'me' / ユーザー ID）
@@ -1403,6 +1408,7 @@ function renderWeeks() {
       <ul class="food">
         ${FOOD_NOTES.map((f) => `<li class="food-${f.level}"><strong>${esc(f.title)}</strong><span>${esc(f.text)}</span></li>`).join('')}
       </ul>
+      <button class="btn ghost small" data-action="goto-mom-food">${icon('food')}1日の栄養と献立の目安を見る</button>
     </section>`;
 }
 
@@ -1755,7 +1761,8 @@ const momList = (coll, owner = currentMomOwner()) => state[coll].filter((r) => o
 function renderMom() {
   const owner = currentMomOwner();
   const others = momOwners();
-  const head = segmented('momView', ui.momView, [['records', '体重・日記'], ['tools', '陣痛・胎動']]);
+  const head = segmented('momView', ui.momView, [['records', '体重・日記'], ['tools', '陣痛・胎動'], ['food', '食事・栄養']]);
+  if (ui.momView === 'food') return head + renderNutrition();
   const ownerChips = others.length
     ? chips('momOwner', owner, [...(canEdit() ? [['me', '自分']] : []), ...others.map((uid) => [uid, memberName(uid)])]) : '';
   if (!canEdit() && !others.length) {
@@ -1765,6 +1772,85 @@ function renderMom() {
   return head + ownerChips
     + (readOnly ? `<p class="muted small">${esc(memberName(owner))}さんが共有している記録です。</p>` : renderShareCard())
     + (ui.momView === 'tools' ? renderTools(readOnly) : renderRecords(readOnly));
+}
+
+// ---------- 食事・栄養（参考ページ） ----------
+function currentNutritionStage() {
+  if (ui.nutritionStage) return ui.nutritionStage;
+  const due = dueDate();
+  if (!due || isBorn(child())) return 'late';
+  return nutritionStageOf(gestationalAge(due, today()).week) || 'early';
+}
+
+function renderNutrition() {
+  const stage = currentNutritionStage();
+  const due = dueDate();
+  const auto = due && !isBorn(child()) ? nutritionStageOf(gestationalAge(due, today()).week) : null;
+  const stageLabel = NUTRITION_STAGES.find(([k]) => k === stage)[2];
+  const extra = ENERGY_EXTRA[stage];
+  const nutrientRows = NUTRIENTS.map((n) => {
+    const a = nutrientAmount(n, stage);
+    return `<li>
+      <div class="nutrient-head">
+        <strong>${esc(n.name)}</strong>
+        <span class="nutrient-amount">${esc(a.text)}${a.extraText ? `<em>${esc(a.extraText)}</em>` : ''}</span>
+      </div>
+      <p class="small">${esc(n.why)}</p>
+      <p class="muted small">${esc(n.foodsLabel || '多く含む食品')}: ${esc(n.foods)}</p>
+    </li>`;
+  }).join('');
+  const groupRows = FOOD_GROUPS.map((g) => {
+    const v = foodGroupServings(g, stage);
+    return `<li>
+      <div class="nutrient-head">
+        <strong>${esc(g.name)}${g.unit ? ` <span class="muted small">${esc(g.unit)}</span>` : ''}</strong>
+        <span class="nutrient-amount">${esc(v.text)}${v.extra ? `<em>+${v.extra}</em>` : ''}</span>
+      </div>
+      <p class="muted small">${esc(g.serving)}</p>
+    </li>`;
+  }).join('');
+  const meals = MEAL_PLAN.map((m) => `
+    <section class="card meal-card">
+      <div class="meal-head"><h3>${esc(m.name)}</h3><span class="muted small">${esc(m.share)}</span></div>
+      <p class="small">${esc(m.point)}</p>
+      <ul class="meal-examples">${m.examples.map((e) => `<li>${esc(e)}</li>`).join('')}</ul>
+    </section>`).join('');
+  return `
+    ${chips('nutritionStage', stage, NUTRITION_STAGES.map(([k, l]) => [k, `妊娠${l}`]))}
+    <section class="card nutrition-summary">
+      <p class="muted small">${auto && auto === stage ? '今の時期' : '表示中の時期'}</p>
+      <h2>妊娠${esc(stageLabel)}の1日の目安</h2>
+      <div class="nutrition-energy">
+        <div><span>エネルギー</span><strong>約${(ENERGY_BASE + extra).toLocaleString('ja-JP')}kcal</strong></div>
+        <div><span>妊娠前より</span><strong>+${extra}kcal</strong></div>
+      </div>
+      <p class="small">増やす分は ${esc(ENERGY_EXAMPLES[stage])} が目安です。体格や活動量、体重の増え方によって変わります。</p>
+      <ul class="tips-list">${STAGE_TIPS[stage].map((t) => `<li>${esc(t)}</li>`).join('')}</ul>
+    </section>
+
+    <section class="card">
+      <h2>${icon('lightbulb')}とりたい栄養素</h2>
+      <p class="muted small">1日あたりの量（18〜49歳の女性）。<em class="extra-note">+</em>は妊娠前に比べて増やしたい量です。</p>
+      <ul class="nutrients">${nutrientRows}</ul>
+    </section>
+
+    <section class="card">
+      <h2>${icon('food')}何をどれだけ食べる？</h2>
+      <p class="muted small">「食事バランスガイド」の 1日の目安。「つ」は料理を数える単位です。</p>
+      <ul class="nutrients">${groupRows}</ul>
+    </section>
+
+    <h2 class="section-title">三食の目安と献立の例</h2>
+    <p class="muted small">毎食「主食・主菜・副菜」をそろえるのが基本です。1日のうちで量を調整できれば十分です。</p>
+    ${meals}
+
+    <section class="card">
+      <h2>気をつけたい食べもの</h2>
+      <ul class="food">
+        ${FOOD_CAUTIONS.map((f) => `<li class="food-${f.level}"><strong>${esc(f.title)}</strong><span>${esc(f.text)}</span></li>`).join('')}
+      </ul>
+    </section>
+    <p class="muted small nutrition-sources">参考: ${NUTRITION_SOURCES.map(esc).join('、')}。健康な人を対象にした一般的な目安です。持病がある方、体重や血糖・血圧について指導を受けている方は、産院の指示を優先してください。</p>`;
 }
 
 function renderShareCard() {
@@ -3317,6 +3403,10 @@ const ACTIONS = {
     ui.growthView = 'care';
     ui.careDate = null;
     switchTab('growth');
+  },
+  'goto-mom-food': () => {
+    ui.momView = 'food';
+    switchTab('mom');
   },
   'goto-mom-tools': () => {
     ui.momView = 'tools';
