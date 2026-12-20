@@ -17,7 +17,7 @@ import * as store from './store.js';
 import * as media from './media.js';
 import * as api from './api.js';
 import { createSyncEngine } from './sync.js';
-import { createZip, safeName } from './zip.js';
+import { createZip, safeName, readZip } from './zip.js';
 import { icon, moodIcon, moodLevel, MOOD_LABELS, hydrateIcons } from './icons.js';
 
 let state = store.load();
@@ -1713,14 +1713,17 @@ async function exportZip() {
           'すくすくノート バックアップ',
           `作成日: ${formatDateJa(today())}`,
           '',
-          'data.json  … 記録のデータ（設定の「バックアップから復元」で読み込めます）',
+          'data.json  … 記録のデータ',
           'photos/    … 写真・動画（子どもごと、撮影日順）',
+          '',
+          'この ZIP は、設定 → データの管理 →「バックアップから復元」でそのまま読み込めます（写真・動画も戻ります）。',
         ].join('\r\n'),
       },
     ];
     const folders = new Map(state.children.map((c, i) => [c.id, safeName(childName(c, i))]));
     const list = [...state.media].sort((a, b) => a.takenAt.localeCompare(b.takenAt));
     let missing = 0;
+    const manifest = {}; // ZIP 内のファイル名 → 写真の ID（復元のときに使う）
     for (let i = 0; i < list.length; i++) {
       const m = list[i];
       toast(`写真・動画を集めています… (${i + 1}/${list.length})`, 0);
@@ -1731,12 +1734,11 @@ async function exportZip() {
       }
       const ext = isVideo(m) ? ({ 'video/quicktime': 'mov', 'video/webm': 'webm' }[blob.type] || 'mp4') : 'jpg';
       const caption = m.caption ? `_${safeName(m.caption).slice(0, 20)}` : '';
-      files.push({
-        name: `photos/${folders.get(m.childId) || 'other'}/${m.takenAt}_${String(m.id).slice(0, 8)}${caption}.${ext}`,
-        data: blob,
-        date: new Date(m.createdAt || Date.now()),
-      });
+      const name = `photos/${folders.get(m.childId) || 'other'}/${m.takenAt}_${String(m.id).slice(0, 8)}${caption}.${ext}`;
+      manifest[name] = m.id;
+      files.push({ name, data: blob, date: new Date(m.createdAt || Date.now()) });
     }
+    files.push({ name: 'files.json', data: JSON.stringify(manifest, null, 2) });
     toast('ZIP ファイルを作成しています…', 0);
     const zip = await createZip(files);
     const a = document.createElement('a');
@@ -1752,18 +1754,67 @@ async function exportZip() {
   }
 }
 
+// バックアップから復元: 記録だけの JSON、または「すべてを ZIP で保存」の ZIP（写真・動画も戻す）
 async function importData(file) {
+  if (busy) return;
+  const isZip = /\.zip$/i.test(file.name) || file.type === 'application/zip';
+  let entries = null;
+  let data;
   try {
-    const data = JSON.parse(await file.text());
+    if (isZip) {
+      entries = await readZip(file);
+      const json = entries.find((e) => e.name === 'data.json');
+      if (!json) throw new Error('invalid');
+      data = JSON.parse(await json.blob.text());
+    } else {
+      data = JSON.parse(await file.text());
+    }
     if (!data || typeof data !== 'object' || !(data.profile || data.children)) throw new Error('invalid');
-    if (!confirm('現在のデータをバックアップの内容で置き換えます。よろしいですか？')) return;
-    state = store.mergeState(data);
-    persist();
-    dialogs.settings.close();
-    render();
-    toast('復元しました');
   } catch {
     toast('バックアップファイルを読み込めませんでした');
+    return;
+  }
+  if (!confirm('今の記録をバックアップの内容で置き換えます。よろしいですか？')) return;
+  busy = true;
+  try {
+    const next = store.mergeState(data);
+    let restored = 0;
+    let failed = 0;
+    if (entries) {
+      const manifestEntry = entries.find((e) => e.name === 'files.json');
+      const manifest = manifestEntry ? JSON.parse(await manifestEntry.blob.text()) : {};
+      const byId = new Map(Object.entries(manifest).map(([name, id]) => [id, name]));
+      const files = new Map(entries.map((e) => [e.name, e]));
+      for (let i = 0; i < next.media.length; i++) {
+        const m = next.media[i];
+        toast(`写真・動画を戻しています… (${i + 1}/${next.media.length})`, 0);
+        // files.json がない古い ZIP は、ファイル名に入っている ID の先頭 8 文字で探す
+        const entry = files.get(byId.get(m.id)) || entries.find((e) => e.name.startsWith('photos/') && e.name.includes(`_${String(m.id).slice(0, 8)}`));
+        if (!entry || entry.compressed) {
+          failed += 1;
+          continue;
+        }
+        try {
+          const ext = entry.name.split('.').pop().toLowerCase();
+          const type = m.kind === 'video' ? ({ mov: 'video/quicktime', webm: 'video/webm' }[ext] || 'video/mp4') : 'image/jpeg';
+          const blob = new Blob([entry.blob], { type });
+          if (m.kind === 'video') await media.importVideo(blob, m.id);
+          else await media.importImage(blob, m.id);
+          restored += 1;
+        } catch {
+          failed += 1;
+        }
+      }
+    }
+    state = next;
+    persist();
+    dialogs.settings.close();
+    render({ keepScroll: false });
+    toast(entries ? `復元しました（写真・動画 ${restored} 件${failed ? `、${failed} 件は戻せませんでした` : ''}）` : '復元しました', 4000);
+  } catch {
+    toast('復元できませんでした', 4000);
+  } finally {
+    busy = false;
   }
 }
 

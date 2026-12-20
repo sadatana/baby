@@ -89,16 +89,16 @@ Cloudflare ダッシュボード → **Workers & Pages** を開き、最初に�
 `VAPID_PUBLIC_KEY`（非圧縮公開鍵の base64url）と `VAPID_PRIVATE_KEY`（秘密鍵の JWK を JSON 文字列で）を **Secret** として登録してください。
 鍵を変えると、それまでにオンにした通知は届かなくなります（各端末で通知をオンにし直すと戻ります）。
 
-## 5. GitHub Pages からの移行
+## 5. GitHub Pages からの移行（済み）
 
-これまでの GitHub Pages（https://sadatana.github.io/baby/）も、端末内だけで使うアプリとしてそのまま動きます（家族共有は使えません）。
-GitHub Pages で記録していた場合は、次の手順で新しい URL に移せます。
+アプリは Cloudflare だけで公開しています。以前の GitHub Pages のアドレス（https://sadatana.github.io/baby/）は、`.github/workflows/pages.yml` が新しいアドレスへの案内ページ（`pages/index.html`）を公開しています。
 
-1. 古い URL のアプリで、設定 → データの管理 →「バックアップを保存」
-2. 新しい URL のアプリで「バックアップから復元」（写真はバックアップに含まれないため、追加し直してください）
-3. 設定 →「家族グループを作る」
+- 記録のない端末や招待リンク（`#invite=…`）は、そのまま新しいアドレスへ移動します。
+- 以前のアドレスに記録が残っている端末には、次の手順を表示します（記録はアドレスごとに別々に保存されるため）。
+  1. 「以前のアプリを開く」（`/baby/app/`）→ 設定 → データの管理 →「すべてを ZIP で保存」
+  2. 新しいアドレスで、設定 → データの管理 →「バックアップから復元」で ZIP を選ぶ（写真・動画も戻ります）
 
-移行が終わったら、`.github/workflows/pages.yml` を削除すると GitHub Pages への公開を止められます。
+案内ページも不要になったら、`.github/workflows/pages.yml` を削除し、リポジトリの Settings → Pages で公開を止めてください。
 
 ## ローカルでの動作確認
 

@@ -26,7 +26,7 @@
 - **動画**: 30 秒・50MB までの短い動画を、写真と同じように保存・共有できます。
 - **新着**: 家族が追加した記録には、次にアルバムを見るまで「新着」と表示されます。
 - **通知**: 家族が記録・写真・コメントを追加したときに通知を受け取れます（設定 → 家族グループ → 通知）。iPhone はホーム画面に追加したアプリで使えます。
-- **ZIP で保存**: 記録と写真・動画（元の画質）を 1 つのファイルにまとめて保存できます。
+- **ZIP で保存・復元**: 記録と写真・動画（元の画質）を 1 つのファイルにまとめて保存できます。その ZIP を「バックアップから復元」で読み込むと、写真・動画も含めて元に戻せます（機種変更のときなど）。
 
 ### 健診・通院の予定
 
@@ -75,8 +75,10 @@ npm test         # 計算ロジック・同期・API（パスキー認証を含�
 
 ## 公開
 
-- **Cloudflare（家族共有あり）**: [docs/cloudflare-setup.md](docs/cloudflare-setup.md) の準備をすると、デフォルトブランチへの push で `.github/workflows/cloudflare.yml` が自動公開します。
-- **GitHub Pages（端末内のみ）**: https://sadatana.github.io/baby/ — `.github/workflows/pages.yml` が `public/` を公開します。家族共有は使えません。
+公開先は **Cloudflare** だけです: https://maternity-app.sadatana.workers.dev
+
+- [docs/cloudflare-setup.md](docs/cloudflare-setup.md) の準備をすると、デフォルトブランチへの push で `.github/workflows/cloudflare.yml` が自動公開します。
+- 以前の GitHub Pages のアドレス（https://sadatana.github.io/baby/）は、新しいアドレスへの案内ページ（`pages/index.html`）になっています。招待リンクはそのまま新しいアドレスへ転送し、以前の記録が残っている端末には、ZIP で書き出して新しいアドレスで復元する手順を案内します（書き出し用のアプリは `/baby/app/`）。
 
 スマホで公開 URL を開き、「ホーム画面に追加」するとアプリとして使えます（オフライン対応）。
 

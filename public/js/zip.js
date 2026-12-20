@@ -96,3 +96,45 @@ export async function createZip(files, { onProgress } = {}) {
 export function safeName(s) {
   return String(s || '').replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').trim().slice(0, 60) || 'untitled';
 }
+
+// ---------- ZIP の読み込み（このアプリで作った無圧縮の ZIP） ----------
+
+/**
+ * blob: ZIP ファイル。戻り値: [{ name, size, blob }]（無圧縮のファイルのみ。圧縮されたものは compressed: true）
+ * 中央ディレクトリを読み、各ファイルの中身は Blob の一部として返す（大きな動画もメモリに全部載せない）
+ */
+export async function readZip(blob) {
+  const tailSize = Math.min(blob.size, 22 + 0xffff);
+  const tail = new DataView(await blob.slice(blob.size - tailSize).arrayBuffer());
+  let eocd = -1;
+  for (let i = tail.byteLength - 22; i >= 0; i--) {
+    if (tail.getUint32(i, true) === 0x06054b50) {
+      eocd = i;
+      break;
+    }
+  }
+  if (eocd < 0) throw new Error('not_zip');
+  const count = tail.getUint16(eocd + 10, true);
+  const cdSize = tail.getUint32(eocd + 12, true);
+  const cdOffset = tail.getUint32(eocd + 16, true);
+  const cd = new DataView(await blob.slice(cdOffset, cdOffset + cdSize).arrayBuffer());
+  const dec = new TextDecoder();
+  const entries = [];
+  let p = 0;
+  for (let i = 0; i < count; i++) {
+    if (cd.getUint32(p, true) !== 0x02014b50) throw new Error('bad_zip');
+    const method = cd.getUint16(p + 10, true);
+    const size = cd.getUint32(p + 20, true);
+    const nameLen = cd.getUint16(p + 28, true);
+    const extraLen = cd.getUint16(p + 30, true);
+    const commentLen = cd.getUint16(p + 32, true);
+    const local = cd.getUint32(p + 42, true);
+    const name = dec.decode(new Uint8Array(cd.buffer, cd.byteOffset + p + 46, nameLen));
+    p += 46 + nameLen + extraLen + commentLen;
+    const lh = new DataView(await blob.slice(local, local + 30).arrayBuffer());
+    if (lh.getUint32(0, true) !== 0x04034b50) throw new Error('bad_zip');
+    const start = local + 30 + lh.getUint16(26, true) + lh.getUint16(28, true);
+    entries.push({ name, size, compressed: method !== 0, blob: blob.slice(start, start + size) });
+  }
+  return entries;
+}

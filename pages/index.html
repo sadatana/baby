@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="robots" content="noindex">
+  <title>すくすくノートは新しいアドレスに移りました</title>
+  <link rel="canonical" href="https://maternity-app.sadatana.workers.dev/">
+  <style>
+    :root {
+      --bg: #f7f7f5; --surface: #fff; --text: #1b1d1c; --muted: #6c706e; --border: #e6e6e2;
+      --accent: #2a7a6f; --accent-soft: #e5f1ee; --on-accent: #fff;
+      color-scheme: light;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #111413; --surface: #191d1c; --text: #e9ecea; --muted: #9ba19e; --border: #2a302e;
+        --accent: #5cc0ae; --accent-soft: #1b3330; --on-accent: #0c1513;
+        color-scheme: dark;
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 24px 16px;
+      background: var(--bg); color: var(--text); line-height: 1.7;
+      font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sans JP", "Yu Gothic UI", Meiryo, sans-serif;
+    }
+    main { width: min(100%, 480px); background: var(--surface); border: 1px solid var(--border); border-radius: 20px; padding: 28px 22px; }
+    .logo { width: 48px; height: 48px; border-radius: 14px; background: var(--accent); color: var(--on-accent); display: grid; place-items: center; margin-bottom: 14px; }
+    h1 { font-size: 1.2rem; margin: 0 0 8px; }
+    p { margin: 0 0 12px; }
+    .muted { color: var(--muted); font-size: 0.88rem; }
+    .btn { display: flex; align-items: center; justify-content: center; width: 100%; min-height: 48px; border-radius: 12px; font: inherit; font-weight: 650; text-decoration: none; cursor: pointer; margin-top: 10px; }
+    .primary { background: var(--accent); color: var(--on-accent); border: none; }
+    .ghost { background: transparent; color: var(--text); border: 1px solid var(--border); }
+    .box { background: var(--accent-soft); border-radius: 14px; padding: 14px 16px; margin: 16px 0 4px; }
+    .box h2 { font-size: 0.95rem; margin: 0 0 6px; }
+    ol { margin: 0; padding-left: 1.3em; }
+    li { margin-bottom: 4px; }
+    code { font-size: 0.85em; word-break: break-all; }
+  </style>
+</head>
+<body>
+  <main>
+    <div class="logo" aria-hidden="true">
+      <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21V11"/><path d="M12 11C12 7 9 4.5 4.5 4.5 4.5 9 7 11 12 11z"/><path d="M12 13c0-3.5 2.6-6 7.5-6 0 4-2.6 6-7.5 6z"/></svg>
+    </div>
+    <h1>すくすくノートは新しいアドレスに移りました</h1>
+    <p>家族との共有や通知が使える、新しいアドレスでお使いください。</p>
+    <p class="muted"><code id="new-url"></code></p>
+    <a class="btn primary" id="go" href="https://maternity-app.sadatana.workers.dev/">新しいアドレスを開く</a>
+
+    <section class="box" id="local" hidden>
+      <h2>この端末に、以前の記録があります</h2>
+      <p class="muted">記録や写真は、アドレスごとに別々に保存されています。次の手順で新しいアドレスへ移せます。</p>
+      <ol>
+        <li>「以前のアプリを開く」を押し、設定 → データの管理 →「すべてを ZIP で保存」</li>
+        <li>新しいアドレスを開き、設定 → データの管理 →「バックアップから復元」で、保存した ZIP を選ぶ（写真・動画も戻ります）</li>
+      </ol>
+      <a class="btn ghost" href="./app/">以前のアプリを開く</a>
+      <p class="muted" style="margin-top:12px">家族グループに参加する場合は、記録は家族グループのものに置き換わるため、この手順は不要です。</p>
+    </section>
+  </main>
+  <script>
+    // 新しいアドレス（Cloudflare）。招待リンク（#invite=…）などの # 以降はそのまま引き継ぐ
+    var NEW_URL = 'https://maternity-app.sadatana.workers.dev/';
+    var target = NEW_URL + location.hash;
+    document.getElementById('go').href = target;
+    document.getElementById('new-url').textContent = NEW_URL;
+
+    // 以前のアプリの Service Worker（オフライン用）を外す（/baby/app/ のものは残す）
+    if (navigator.serviceWorker && navigator.serviceWorker.getRegistrations) {
+      navigator.serviceWorker.getRegistrations().then(function (regs) {
+        regs.forEach(function (r) { if (!/\/app\/$/.test(r.scope)) r.unregister(); });
+      }).catch(function () {});
+    }
+
+    var hasLocal = false;
+    try {
+      var s = JSON.parse(localStorage.getItem('maternity-app:v1') || 'null');
+      if (s) {
+        var lists = ['fetalRecords', 'growthRecords', 'milestones', 'media', 'weights', 'journal', 'appointments'];
+        hasLocal = lists.some(function (k) { return Array.isArray(s[k]) && s[k].length > 0; })
+          || (Array.isArray(s.children) && s.children.some(function (c) { return c.dueDate || c.birthDate; }))
+          || !!(s.profile && (s.profile.dueDate || s.profile.babyName));
+      }
+    } catch (e) { /* 読めない場合は記録なしとして扱う */ }
+
+    if (hasLocal && !/^#(invite|link)=/.test(location.hash)) {
+      document.getElementById('local').hidden = false;
+    } else {
+      // 以前の記録がなければ、そのまま新しいアドレスへ
+      location.replace(target);
+    }
+  </script>
+</body>
+</html>
