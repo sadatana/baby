@@ -60,6 +60,7 @@ const dialogs = {
   vx: document.getElementById('vx-dialog'),
   slideshow: document.getElementById('slideshow'),
   gear: document.getElementById('gear-dialog'),
+  onboarding: document.getElementById('onboarding'),
   children: document.getElementById('children'),
   viewer: document.getElementById('viewer'),
 };
@@ -335,7 +336,9 @@ function renderHome() {
       <button class="btn primary" data-action="open-birth">誕生を登録する</button>
     </section>` : ''}
 
+    ${laborCard(ga)}
     ${renderQuickActions()}
+    ${nextApptCard(next)}
     ${memoriesCard()}
 
     <section class="card baby-size" data-action="goto-week" data-week="${info.week}">
@@ -359,9 +362,57 @@ function renderHome() {
       <p>${esc(info.tip)}</p>
     </section>
 
-    ${nextApptCard(next)}
+    ${ga.week >= 16 ? prepCard() : ''}
 
     ${renderWarningCard()}`;
+}
+
+// 臨月が近づいたら、ホームから陣痛タイマーを使えるように
+function laborCard(ga) {
+  const active = activeContraction();
+  if (ga.week < 36 && !active) return '';
+  const own = momList('contractions', 'me').sort((a, b) => a.start - b.start);
+  const stats = contractionStats(own);
+  return `
+    <section class="card labor-card">
+      <h3>${icon('timer')}陣痛がきたら</h3>
+      <button class="big-btn ${active ? 'stop' : ''} edit-only" data-action="toggle-contraction">${active ? '陣痛おさまった（終了）' : '陣痛きた（開始）'}</button>
+      ${active ? `<p class="live">持続時間 <strong data-live-since="${active.start}">0秒</strong></p>` : ''}
+      ${own.length ? `<p class="small">平均間隔 <strong>${formatDuration(stats.avgIntervalSec)}</strong>・${stats.count}回
+        <button class="linkish small" data-action="goto-mom-tools">記録を見る</button></p>` : '<p class="muted small">痛みが始まったら「開始」、おさまったら「終了」。間隔と持続時間を記録します。</p>'}
+    </section>`;
+}
+
+// 出産の準備の進み具合（入院準備・ベビー用品・手続き）
+function prepCard() {
+  const bagKeys = HOSPITAL_BAG.flatMap((g) => g.items.map((i) => `bag:${i}`));
+  const procKeys = PROCEDURES.flatMap((g) => g.items.map((i) => `proc:${i.title}`));
+  const sum = gearSummary(state.gear);
+  const gearCats = GEAR_CATEGORIES.filter((c) => c.phase === 'before');
+  const rows = [
+    ['prep', '入院準備', bagKeys.filter((k) => state.checks[k]).length, bagKeys.length],
+    ['gear', 'ベビー用品', gearCats.filter((c) => sum.byCategory.get(c.id)?.done).length, gearCats.length],
+    ['prep', '手続き', procKeys.filter((k) => state.checks[k]).length, procKeys.length],
+  ];
+  return `
+    <section class="card prep-card">
+      <h3>${icon('checklist')}出産の準備</h3>
+      ${rows.map(([v, label, done, total]) => `
+        <button class="prep-row" data-action="goto-lists" data-view="${v}">
+          <span>${label}</span><span class="prep-bar"><span style="width:${total ? Math.round((done / total) * 100) : 0}%"></span></span>
+          <strong>${done}/${total}</strong>
+        </button>`).join('')}
+    </section>`;
+}
+
+function todayCareCard() {
+  const s = daySummary(careRecords(), todayStr());
+  return `
+    <section class="card today-care">
+      <h3>${icon('bottle')}今日のお世話<button class="linkish small" data-action="goto-care">記録を見る</button></h3>
+      ${careQuickPanel({ compact: true })}
+      <p class="care-mini">授乳 <strong>${s.feedCount}</strong>回・おむつ <strong>${s.diaperCount}</strong>回・ねんね <strong>${durationLabel(s.sleepMinutes)}</strong></p>
+    </section>`;
 }
 
 function renderBabyHome() {
@@ -386,8 +437,11 @@ function renderBabyHome() {
       <p class="muted small">誕生日: ${formatDateJa(birth)}</p>
     </section>
 
-    ${renderQuickActions()}
+    ${todayCareCard()}
+    ${nextApptCard(nextScheduled(scheduleRows(), todayStr()))}
+    ${nextVaccineCard()}
     ${memoriesCard()}
+    ${renderQuickActions()}
 
     ${latest ? `
     <section class="card link-card" data-action="goto-tab" data-tab="growth">
@@ -395,9 +449,6 @@ function renderBabyHome() {
       <p>${esc(latest.date)}（${esc(periodLabel(latest.date))}）</p>
       <p>${growthValues(latest)}</p>
     </section>` : ''}
-
-    ${nextApptCard(nextScheduled(scheduleRows(), todayStr()))}
-    ${nextVaccineCard()}
 
     ${events.length ? `
     <section class="card">
@@ -2065,6 +2116,7 @@ function render({ keepScroll = true } = {}) {
   const y = window.scrollY;
   updateChildSwitch();
   view.innerHTML = RENDERERS[currentTab]();
+  view.dataset.tab = currentTab;
   document.querySelectorAll('.tabbar button').forEach((b) => {
     const active = b.dataset.tab === currentTab;
     b.classList.toggle('active', active);
@@ -2094,6 +2146,9 @@ function switchTab(tab) {
   ui.selected.clear();
   if (location.hash !== `#${tab}`) history.replaceState(null, '', `#${tab}`);
   render({ keepScroll: false });
+  view.classList.remove('enter');
+  void view.offsetWidth; // アニメーションをやり直す
+  view.classList.add('enter');
 }
 
 function updateLive() {
@@ -3241,6 +3296,20 @@ const ACTIONS = {
     render();
   },
   'goto-tab': (el) => switchTab(el.dataset.tab),
+  'goto-care': () => {
+    ui.growthView = 'care';
+    ui.careDate = null;
+    switchTab('growth');
+  },
+  'goto-mom-tools': () => {
+    ui.momView = 'tools';
+    ui.momOwner = null;
+    switchTab('mom');
+  },
+  'goto-lists': (el) => {
+    ui.listsView = el.dataset.view;
+    switchTab('lists');
+  },
   'goto-week': (el) => {
     selectedWeek = Number(el.dataset.week);
     ui.growthView = 'guide';
@@ -3383,6 +3452,16 @@ const ACTIONS = {
   },
   ...FAMILY_ACTIONS,
   'open-slideshow': () => openSlideshow(),
+  'ob-next': () => {
+    if (obStep === 2 && !obSave()) return;
+    showObStep(obStep + 1);
+  },
+  'ob-back': () => showObStep(obStep - 1),
+  'ob-skip': () => dialogs.onboarding.close(),
+  'ob-family': () => {
+    dialogs.onboarding.close();
+    openSettings('family');
+  },
   'new-gear': (el) => openGear(null, el.dataset.category),
   'edit-gear': (el) => openGear(el.dataset.id),
   'delete-gear': () => {
@@ -3666,6 +3745,72 @@ dialogs.viewer.addEventListener('close', () => {
   accountDialog.dispatchEvent(new Event('close'));
 });
 
+// ---------- はじめての案内 ----------
+
+const OB_KEY = 'sukusuku:onboarded';
+const obForm = document.getElementById('onboarding-form');
+let obStep = 1;
+
+function showObStep(n) {
+  obStep = n;
+  obForm.querySelectorAll('[data-step]').forEach((s) => { s.hidden = Number(s.dataset.step) !== n; });
+  obForm.querySelectorAll('.ob-dots span').forEach((d, i) => d.classList.toggle('on', i < n));
+  if (n === 2) updateObStage();
+}
+
+function updateObStage() {
+  const born = obForm.stage.value === 'born';
+  document.getElementById('ob-date-label').textContent = born ? '生年月日' : '出産予定日';
+  document.getElementById('ob-date-hint').hidden = born;
+}
+
+// 端末ではじめて開いたとき（記録がなく、家族グループにも入っていないとき）だけ表示する
+function maybeOnboard(landing) {
+  let seen = true;
+  try {
+    seen = !!localStorage.getItem(OB_KEY);
+  } catch {
+    // 保存できない環境では表示しない
+  }
+  if (seen || landing || account() || hasLocalRecords()) return;
+  showObStep(1);
+  dialogs.onboarding.showModal();
+}
+
+function obSave() {
+  const date = obForm.date.value;
+  const born = obForm.stage.value === 'born';
+  if (date) {
+    const diff = diffDays(parseDate(date), today());
+    if (born ? diff > 0 : diff > 300 || diff < -60) {
+      toast(born ? '生年月日を確認してください' : '出産予定日を確認してください');
+      return false;
+    }
+  } else if (born) {
+    toast('生年月日を入れてください');
+    return false;
+  }
+  const name = obForm.name.value.trim();
+  Object.assign(child(), { name, updatedAt: Date.now(), ...(date ? (born ? { birthDate: date } : { dueDate: date }) : {}) });
+  persist();
+  return true;
+}
+
+obForm.addEventListener('change', (e) => {
+  if (e.target.name === 'stage') updateObStage();
+});
+obForm.addEventListener('submit', () => {
+  dialogs.onboarding.close();
+});
+dialogs.onboarding.addEventListener('close', () => {
+  try {
+    localStorage.setItem(OB_KEY, '1');
+  } catch {
+    // 何もしない
+  }
+  render({ keepScroll: false });
+});
+
 hydrateIcons();
 ensureChild();
 updateRoleUi();
@@ -3676,6 +3821,7 @@ switchTab(RENDERERS[initialTab] || LEGACY_TABS[initialTab] ? initialTab : 'home'
 
 // 家族共有: 起動時・画面に戻ったとき・オンラインになったとき・1分ごとに同期
 handleLanding(landingHash);
+maybeOnboard(/^#(invite|link)=/.test(landingHash));
 if (account()) {
   syncEngine.run();
   loadMembers();

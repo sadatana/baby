@@ -213,6 +213,53 @@
     </form>
   </dialog>
 
+  <dialog id="onboarding" class="sheet onboarding" aria-labelledby="ob-title">
+    <form id="onboarding-form" method="dialog">
+      <div class="ob-dots" aria-hidden="true"><span></span><span></span><span></span></div>
+      <section data-step="1">
+        <div class="welcome-mark"><span data-icon="logo"></span></div>
+        <h2 id="ob-title">すくすくノートへようこそ</h2>
+        <p class="muted">妊娠中から子どもの成長まで、ひとつのノートに残せます。</p>
+        <ul class="ob-features">
+          <li><span data-icon="calendar"></span><div><strong>週数・健診・予防接種</strong><small>今日が何週か、次の健診や接種の時期がすぐ分かります</small></div></li>
+          <li><span data-icon="growth"></span><div><strong>成長の記録と写真</strong><small>発育曲線、授乳・おむつ・ねんね、月齢フォト</small></div></li>
+          <li><span data-icon="users"></span><div><strong>家族と共有</strong><small>パスキーで安全に。見るだけの家族も招待できます</small></div></li>
+        </ul>
+        <div class="actions">
+          <button type="button" class="btn ghost" data-action="ob-skip">あとで</button>
+          <button type="button" class="btn primary" data-action="ob-next" autofocus>はじめる</button>
+        </div>
+      </section>
+      <section data-step="2" hidden>
+        <h2>赤ちゃんのこと</h2>
+        <div class="ob-stage">
+          <label><input type="radio" name="stage" value="pregnant" checked><span>妊娠中</span></label>
+          <label><input type="radio" name="stage" value="born"><span>生まれている</span></label>
+        </div>
+        <label>呼び名（任意・胎児ネームでも）
+          <input type="text" name="name" maxlength="20" placeholder="例: まめ">
+        </label>
+        <label><span id="ob-date-label">出産予定日</span>
+          <input type="date" name="date">
+        </label>
+        <p class="muted small" id="ob-date-hint">予定日が分からないときは空欄のまま進み、あとで「設定」から最終月経の開始日で計算できます。</p>
+        <div class="actions">
+          <button type="button" class="btn ghost" data-action="ob-back">戻る</button>
+          <button type="button" class="btn primary" data-action="ob-next">次へ</button>
+        </div>
+      </section>
+      <section data-step="3" hidden>
+        <h2>家族と一緒に使う</h2>
+        <p>パートナーや祖父母を招待すると、写真や成長の記録を一緒に見られます。招待はいつでも「設定 → 家族共有」からできます。</p>
+        <p class="muted small">ひとりで使う場合、記録はこの端末の中だけに保存されます。ときどき「設定 → データ」から ZIP で保存しておくと安心です。</p>
+        <div class="actions">
+          <button type="button" class="btn ghost" data-action="ob-family">家族共有を設定</button>
+          <button type="submit" class="btn primary">ノートをひらく</button>
+        </div>
+      </section>
+    </form>
+  </dialog>
+
   <dialog id="gear-dialog" class="sheet">
     <form id="gear-form" method="dialog">
       <h2 id="gear-title">候補を追加</h2>
