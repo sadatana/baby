@@ -260,6 +260,53 @@
     </form>
   </dialog>
 
+  <dialog id="proc-dialog" class="sheet">
+    <form id="proc-form" method="dialog">
+      <h2 id="proc-title">項目を追加</h2>
+      <input type="hidden" name="id">
+      <input type="hidden" name="tplId">
+      <label>やること
+        <input type="text" name="title" required maxlength="80" placeholder="例: 会社の出産祝い金を申請">
+      </label>
+      <label>時期
+        <select name="group"></select>
+      </label>
+      <div class="row2">
+        <label>窓口・申請先
+          <input type="text" name="where" maxlength="80" placeholder="例: 区役所">
+        </label>
+        <label>金額（任意）
+          <input type="text" name="amount" maxlength="60" placeholder="例: 5万円">
+        </label>
+      </div>
+      <label>期限・申請できる期間（メモ）
+        <input type="text" name="deadline" maxlength="80" placeholder="例: 出産の翌日から1年以内">
+      </label>
+      <label>期限の日付（自分で決める場合）
+        <input type="date" name="date">
+        <small class="muted" id="proc-due-hint"></small>
+      </label>
+      <label>メモ
+        <textarea name="note" rows="4" maxlength="1000" placeholder="必要な書類、問い合わせ先 など"></textarea>
+      </label>
+      <label>リンク（任意）
+        <input type="url" name="url" maxlength="500" placeholder="https://">
+      </label>
+      <div class="row2">
+        <label class="inline-check"><input type="checkbox" name="done"> 完了</label>
+        <label>完了した日
+          <input type="date" name="doneDate">
+        </label>
+      </div>
+      <div class="actions">
+        <button type="button" class="btn danger ghost edit-only" data-action="delete-proc" hidden>削除</button>
+        <button type="button" class="btn ghost edit-only" data-action="reset-proc" hidden>最初の内容に戻す</button>
+        <button type="button" class="btn ghost" data-action="close-dialog">閉じる</button>
+        <button type="submit" class="btn primary edit-only">保存</button>
+      </div>
+    </form>
+  </dialog>
+
   <dialog id="name-dialog" class="sheet">
     <form id="name-form" method="dialog">
       <h2 id="name-title">名前の候補を追加</h2>

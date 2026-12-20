@@ -3,7 +3,10 @@ import {
   dueDateFromLmp, gestationalAge, checkupSchedule,
   contractionStats, formatDuration, weightGainGuide,
 } from './pregnancy.js';
-import { weekInfo, HOSPITAL_BAG, PROCEDURES, FOOD_NOTES, WARNING_SIGNS } from './data.js';
+import { weekInfo, HOSPITAL_BAG, FOOD_NOTES, WARNING_SIGNS } from './data.js';
+import {
+  PROC_GROUPS, PROC_BASES, PROC_FIELDS, procTemplate, buildTasks, taskStatus, procProgress, upcomingTasks, sortByDue, retireChecks,
+} from './procedures.js';
 import {
   uuid, ageOf, formatAge, isBorn, periodOf, gestAtBirth, MILESTONE_TEMPLATES, milestoneTemplate, photoMonthOf, photoMonthLabel,
   buildTimeline, groupByPeriod, DAYS_PER_MONTH, mergeSchedule, nextScheduled,
@@ -47,6 +50,9 @@ const ui = {
   momView: 'records', // records | tools | food
   nutritionStage: null, // 食事・栄養で表示する時期（null なら妊娠週数から自動）
   listsView: 'plan', // plan | gear | prep | names
+  prepView: 'procs', // procs（手続き・お金）| bag（入院準備）
+  procSort: 'group', // group（時期別）| due（期限順）
+  procShowHidden: false,
   nameFilter: 'all',
   gearPhase: 'before',
   momOwner: null, // ママタブで表示する人（null: 自動 / 'me' / ユーザー ID）
@@ -69,6 +75,7 @@ const dialogs = {
   slideshow: document.getElementById('slideshow'),
   gear: document.getElementById('gear-dialog'),
   name: document.getElementById('name-dialog'),
+  proc: document.getElementById('proc-dialog'),
   onboarding: document.getElementById('onboarding'),
   children: document.getElementById('children'),
   viewer: document.getElementById('viewer'),
@@ -395,19 +402,19 @@ function laborCard(ga) {
 // 出産の準備の進み具合（入院準備・ベビー用品・手続き）
 function prepCard() {
   const bagKeys = HOSPITAL_BAG.flatMap((g) => g.items.map((i) => `bag:${i}`));
-  const procKeys = PROCEDURES.flatMap((g) => g.items.map((i) => `proc:${i.title}`));
+  const procs = procProgress(childTasks());
   const sum = gearSummary(state.gear);
   const gearCats = GEAR_CATEGORIES.filter((c) => c.phase === 'before');
   const rows = [
-    ['prep', '入院準備', bagKeys.filter((k) => state.checks[k]).length, bagKeys.length],
+    ['prep', '入院準備', bagKeys.filter((k) => state.checks[k]).length, bagKeys.length, 'bag'],
     ['gear', 'ベビー用品', gearCats.filter((c) => sum.byCategory.get(c.id)?.done).length, gearCats.length],
-    ['prep', '手続き', procKeys.filter((k) => state.checks[k]).length, procKeys.length],
+    ['prep', '手続き・お金', procs.done, procs.total, 'procs'],
   ];
   return `
     <section class="card prep-card">
       <h3>${icon('checklist')}出産の準備</h3>
-      ${rows.map(([v, label, done, total]) => `
-        <button class="prep-row" data-action="goto-lists" data-view="${v}">
+      ${rows.map(([v, label, done, total, sub]) => `
+        <button class="prep-row" data-action="goto-lists" data-view="${v}"${sub ? ` data-sub="${sub}"` : ''}>
           <span>${label}</span><span class="prep-bar"><span style="width:${total ? Math.round((done / total) * 100) : 0}%"></span></span>
           <strong>${done}/${total}</strong>
         </button>`).join('')}
@@ -2059,37 +2066,215 @@ function progressText(keys) {
 
 function renderLists() {
   const bagKeys = HOSPITAL_BAG.flatMap((g) => g.items.map((i) => `bag:${i}`));
-  const procKeys = PROCEDURES.flatMap((g) => g.items.map((i) => `proc:${i.title}`));
 
   const head = segmented('listsView', ui.listsView, [['plan', '予定・予防接種'], ['gear', 'ベビー用品'], ['prep', '入院・手続き'], ['names', '名前']]);
   if (ui.listsView === 'gear') return head + renderGear();
   if (ui.listsView === 'names') return head + renderNames();
   if (ui.listsView !== 'prep') return head + renderSchedule() + renderVaccines();
-  return `${head}
+  const sub = chips('prepView', ui.prepView, [['procs', '手続き・お金'], ['bag', '入院準備']]);
+  if (ui.prepView !== 'bag') return head + sub + renderProcedures();
+  return `${head}${sub}
     <section class="card">
-      <details open>
-        <summary><h2>${icon('bag')}入院準備リスト <span class="count">${progressText(bagKeys)}</span></h2></summary>
-        ${HOSPITAL_BAG.map((g) => `
-          <h3>${esc(g.group)}</h3>
-          <ul class="checklist">${g.items.map((i) => checkbox(`bag:${i}`, i)).join('')}</ul>
-        `).join('')}
-      </details>
-    </section>
+      <h2>${icon('bag')}入院準備リスト <span class="count">${progressText(bagKeys)}</span></h2>
+      ${HOSPITAL_BAG.map((g) => `
+        <h3>${esc(g.group)}</h3>
+        <ul class="checklist">${g.items.map((i) => checkbox(`bag:${i}`, i)).join('')}</ul>
+      `).join('')}
+    </section>`;
+}
 
+// ---------- 手続き・お金のチェックリスト ----------
+
+const childTasks = () => buildTasks(child(), mine(state.tasks), state.checks);
+const shortDate = (d) => `${d.getUTCFullYear()}/${d.getUTCMonth() + 1}/${d.getUTCDate()}`;
+const procGroupLabel = Object.fromEntries(PROC_GROUPS.map((g) => [g.id, g.label]));
+
+function dueText(t) {
+  if (!t.due) {
+    if (t.dueBase && !t.date) return `${PROC_BASES[t.dueBase]}を入れると期限の目安を表示します`;
+    return '';
+  }
+  const est = t.dueEstimated ? '（予定日から計算）' : '';
+  return `${shortDate(t.due)}${t.dueKind === 'from' ? 'から' : 'まで'}${est}`;
+}
+
+function procStatusChip(t, on) {
+  const st = taskStatus(t, on);
+  if (st === 'done') return t.doneDate ? `<span class="proc-chip done">${esc(shortDate(parseDate(t.doneDate) || on))} 完了</span>` : '';
+  if (st === 'overdue') return '<span class="proc-chip overdue">期限を過ぎています</span>';
+  if (st === 'soon') {
+    const d = diffDays(t.due, on);
+    return `<span class="proc-chip soon">${d === 0 ? '今日' : `あと${d}日`}${t.dueKind === 'from' ? 'で申請できます' : ''}</span>`;
+  }
+  if (st === 'open') return '<span class="proc-chip open">申請できます</span>';
+  return '';
+}
+
+function retireHint(t) {
+  if (!t.check) return '';
+  const r = retireChecks(child())[t.check];
+  if (!r) return '';
+  if (t.check === 'sickpay') {
+    return r.ok ? `<p class="proc-hint ok">${icon('checkCircle')}退職日が産前42日の期間（${esc(r.from.replaceAll('-', '/'))}〜）に入っています。加入期間1年以上で、退職日に出勤しなければ対象の見込みです。</p>`
+      : `<p class="proc-hint warn">${icon('alert')}退職日が産前42日の期間（${esc(r.from.replaceAll('-', '/'))}〜）より前のため、退職後の出産手当金は受けられない見込みです。</p>`;
+  }
+  return r.ok ? `<p class="proc-hint ok">${icon('checkCircle')}退職後6か月以内（${esc(r.until.replaceAll('-', '/'))}まで）の出産です。加入期間1年以上なら元の健保からも受けられます。</p>`
+    : `<p class="proc-hint">${icon('lightbulb')}退職後6か月（${esc(r.until.replaceAll('-', '/'))}）を過ぎた出産になるため、元の健保からは受けられない見込みです。</p>`;
+}
+
+function procItem(t, on) {
+  const st = taskStatus(t, on);
+  const meta = [
+    t.where ? esc(t.where) : '',
+    t.amount ? `<strong>${esc(t.amount)}</strong>` : '',
+  ].filter(Boolean).join('｜');
+  const due = dueText(t);
+  const link = /^https?:\/\//i.test(t.url || '') ? `<a href="${esc(t.url)}" target="_blank" rel="noopener noreferrer">公式ページ</a>` : '';
+  return `<li class="proc-item proc-${st} ${t.done ? 'done' : ''}">
+    <label class="proc-check">
+      <input type="checkbox" data-action="task-check" data-id="${esc(t.id)}" data-tpl="${esc(t.tplId || '')}" ${t.done ? 'checked' : ''} ${canEdit() ? '' : 'disabled'}>
+      <span class="proc-title">${esc(t.title)}${t.custom ? '<span class="tag">追加</span>' : t.edited ? '<span class="tag">編集済み</span>' : ''}</span>
+    </label>
+    <div class="proc-body">
+      ${meta ? `<p class="small">${meta}</p>` : ''}
+      ${due || t.deadline ? `<p class="small proc-due">${icon('calendar')}${t.deadline ? esc(t.deadline) : ''}${t.deadline && due ? '・' : ''}${due ? `<span class="${t.due ? '' : 'muted'}">${esc(due)}</span>` : ''} ${procStatusChip(t, on)}</p>` : procStatusChip(t, on)}
+      ${retireHint(t)}
+      ${t.note ? `<p class="small muted pre">${esc(t.note)}</p>` : ''}
+      <div class="proc-actions">
+        ${link}
+        <button class="linkish small" data-action="edit-proc" data-id="${esc(t.id)}" data-tpl="${esc(t.tplId || '')}">${canEdit() ? '編集' : '詳細'}</button>
+        ${t.hidden ? `<button class="linkish small edit-only" data-action="unhide-proc" data-id="${esc(t.id)}" data-tpl="${esc(t.tplId || '')}">リストに戻す</button>` : ''}
+      </div>
+    </div>
+  </li>`;
+}
+
+function renderProcedures() {
+  const c = child();
+  const on = today();
+  const all = childTasks();
+  const visible = all.filter((t) => !t.hidden);
+  const hidden = all.filter((t) => t.hidden);
+  const prog = procProgress(all);
+  const next = upcomingTasks(all, on, 4);
+  const overdue = visible.filter((t) => taskStatus(t, on) === 'overdue').length;
+  const pct = prog.total ? Math.round((prog.done / prog.total) * 100) : 0;
+
+  const groups = ui.procSort === 'due'
+    ? [{ id: 'all', label: '期限の近い順', items: sortByDue(visible) }]
+    : PROC_GROUPS.map((g) => ({ ...g, items: visible.filter((t) => t.group === g.id) })).filter((g) => g.items.length);
+
+  return `
+    <section class="card proc-summary">
+      <h2>${icon('document')}手続き・お金のチェックリスト <span class="count">${prog.done}/${prog.total}</span></h2>
+      <span class="prep-bar"><span style="width:${pct}%"></span></span>
+      <form data-form="proc-dates" class="proc-dates">
+        <label>出産予定日<input type="date" name="dueDate" value="${esc(c.dueDate || '')}" disabled></label>
+        <label>ママの退職日<input type="date" name="retireDate" value="${esc(c.retireDate || '')}" ${canEdit() ? '' : 'disabled'}></label>
+        <button class="btn ghost small edit-only">保存</button>
+      </form>
+      <p class="muted small">横浜市在住で、ママが退職し、出産費用をクレジットカードで払う（直接支払制度を使わない）場合の流れです。期限は予定日・生まれた日・退職日から計算した目安です（予定日は設定から変えられます）。項目は家族で自由に編集・追加・非表示にできます。</p>
+      ${next.length ? `<div class="proc-next"><h3>${icon('alert')}次の期限${overdue ? `<span class="proc-chip overdue">期限切れ ${overdue}件</span>` : ''}</h3>
+        <ul>${next.map((t) => `<li><button class="linkish-plain" data-action="edit-proc" data-id="${esc(t.id)}" data-tpl="${esc(t.tplId || '')}">
+          <span class="proc-next-date">${esc(shortDate(t.due))}${t.dueKind === 'from' ? '〜' : ''}</span><span>${esc(t.title)}</span></button></li>`).join('')}</ul></div>` : ''}
+      <button class="btn primary small edit-only" data-action="new-proc">${icon('plus')}項目を追加</button>
+    </section>
+    ${chips('procSort', ui.procSort, [['group', '時期別'], ['due', '期限順']])}
+    ${groups.map((g) => {
+      const done = g.items.filter((t) => t.done).length;
+      return `<section class="card proc-group">
+        <details ${done < g.items.length || ui.procSort === 'due' ? 'open' : ''}>
+          <summary><h2>${esc(g.label)} <span class="count">${done}/${g.items.length}</span></h2></summary>
+          <ul class="proc-list">${g.items.map((t) => procItem(t, on)).join('')}</ul>
+        </details>
+      </section>`;
+    }).join('')}
+    ${hidden.length ? `<section class="card">
+      <details ${ui.procShowHidden ? 'open' : ''}>
+        <summary><h2>${icon('document')}非表示にした項目 <span class="count">${hidden.length}</span></h2></summary>
+        <ul class="proc-list">${hidden.map((t) => procItem(t, on)).join('')}</ul>
+      </details>
+    </section>` : ''}
     <section class="card">
-      <details ${isBorn(child()) ? 'open' : ''}>
-        <summary><h2>${icon('document')}手続きリスト <span class="count">${progressText(procKeys)}</span></h2></summary>
-        <p class="muted small">制度の内容・期限は自治体や勤務先によって異なります。最新情報は各窓口で確認してください。</p>
-        ${PROCEDURES.map((g) => `
-          <h3>${esc(g.when)}</h3>
-          <ul class="checklist">${g.items.map((i) => checkbox(
-            `proc:${i.title}`, i.title,
-            `<small class="muted">${esc(i.where)}｜${esc(i.note)}</small>`,
-          )).join('')}</ul>
-        `).join('')}
+      <details>
+        <summary><h2>${icon('lightbulb')}出典と問い合わせ先</h2></summary>
+        <ul class="tips">
+          <li>制度の内容は 2026年12月時点の横浜市・国の公表情報をもとにしています。金額や期限は変わることがあるので、申請前に各窓口・公式ページで確認してください。</li>
+          <li>横浜市の申請の多くは、子育て応援サイト・アプリ「パマトコ」から行えます。</li>
+          <li>横浜市 出産費用助成金コールセンター 0120-547-059／妊婦のための支援給付コールセンター 0120-616-626（いずれも平日 9〜17時）</li>
+          <li>正常分娩の保険適用（出産費用の無償化）は 2026年に法律が成立し、2028年6月までに始まる予定です。始まるまでは出産育児一時金（50万円）のしくみが続きます。</li>
+        </ul>
       </details>
     </section>`;
 }
+
+const procForm = document.getElementById('proc-form');
+
+function findTask(id, tplId) {
+  return childTasks().find((t) => t.id === id || (tplId && t.tplId === tplId));
+}
+
+function openProc(id, tplId) {
+  const t = id || tplId ? findTask(id, tplId) : null;
+  procForm.reset();
+  procForm.id.value = t?.id || '';
+  procForm.tplId.value = t?.tplId || '';
+  const groupSel = procForm.group;
+  groupSel.innerHTML = PROC_GROUPS.map((g) => `<option value="${g.id}">${esc(g.label)}</option>`).join('');
+  for (const f of PROC_FIELDS) if (procForm[f]) procForm[f].value = t?.[f] || '';
+  if (!t) groupSel.value = 'other';
+  procForm.done.checked = !!t?.done;
+  procForm.doneDate.value = t?.doneDate || '';
+  document.getElementById('proc-title').textContent = t ? (canEdit() ? '項目を編集' : '項目の詳細') : '項目を追加';
+  const tpl = t?.tplId ? procTemplate(t.tplId) : null;
+  document.getElementById('proc-due-hint').textContent = t?.when
+    ? `空欄なら${PROC_BASES[t.when.base]}から計算します${t.due && !t.date ? `（今は ${shortDate(t.due)}${t.dueKind === 'from' ? 'から' : 'まで'}）` : ''}`
+    : '';
+  procForm.querySelector('[data-action="delete-proc"]').hidden = !t;
+  procForm.querySelector('[data-action="delete-proc"]').textContent = t?.custom ? '削除' : t?.hidden ? 'リストに戻す' : '非表示にする';
+  procForm.querySelector('[data-action="reset-proc"]').hidden = !(tpl && t.edited);
+  procForm.querySelectorAll('input, select, textarea').forEach((i) => { i.disabled = !canEdit(); });
+  dialogs.proc.showModal();
+}
+
+// ひな形の項目は記録がなければ作る（完了・編集・非表示を保存するため）
+function upsertTask(t, fields) {
+  const base = t.custom ? {} : { childId: child().id, tplId: t.tplId };
+  const existing = state.tasks.find((x) => x.id === t.id);
+  return store.upsert(state.tasks, { id: t.id, ...(existing ? {} : base), ...fields });
+}
+
+procForm.addEventListener('submit', (e) => {
+  e.preventDefault();
+  const title = procForm.title.value.trim();
+  if (!title) return;
+  const url = procForm.url.value.trim();
+  if (url && !/^https?:\/\//i.test(url)) {
+    toast('リンクは http:// か https:// で始まるものを入れてください');
+    return;
+  }
+  const values = {};
+  for (const f of PROC_FIELDS) values[f] = procForm[f].value.trim();
+  values.url = url;
+  const done = procForm.done.checked;
+  const status = { done, doneDate: done ? (procForm.doneDate.value || todayStr()) : '' };
+  const t = procForm.id.value || procForm.tplId.value ? findTask(procForm.id.value, procForm.tplId.value) : null;
+  if (!t) {
+    store.upsert(state.tasks, { id: uuid(), childId: child().id, custom: true, ...values, ...status });
+  } else if (t.custom) {
+    upsertTask(t, { ...values, ...status });
+  } else {
+    // ひな形と同じ値は保存しない（null ならひな形の内容を表示する）
+    const tpl = procTemplate(t.tplId);
+    const fields = {};
+    for (const f of PROC_FIELDS) fields[f] = values[f] === (tpl[f] ?? '') ? null : values[f];
+    upsertTask(t, { ...fields, ...status });
+  }
+  persist();
+  dialogs.proc.close();
+  render();
+  toast('保存しました');
+});
 
 // ---------- ベビー用品の比較 ----------
 
@@ -3544,6 +3729,7 @@ const ACTIONS = {
   },
   'goto-lists': (el) => {
     ui.listsView = el.dataset.view;
+    if (el.dataset.sub) ui.prepView = el.dataset.sub;
     switchTab('lists');
   },
   'goto-week': (el) => {
@@ -3698,6 +3884,38 @@ const ACTIONS = {
     dialogs.onboarding.close();
     openSettings('family');
   },
+  'new-proc': () => openProc(null),
+  'edit-proc': (el) => openProc(el.dataset.id, el.dataset.tpl),
+  'delete-proc': () => {
+    const t = findTask(procForm.id.value, procForm.tplId.value);
+    if (!t) return;
+    if (t.custom) {
+      if (!confirm('この項目を削除しますか？')) return;
+      store.remove(state, 'tasks', t.id);
+    } else {
+      upsertTask(t, { hidden: !t.hidden });
+      if (!t.hidden) toast('非表示にしました（リストの下からいつでも戻せます）');
+    }
+    persist();
+    dialogs.proc.close();
+    render();
+  },
+  'reset-proc': () => {
+    const t = findTask(procForm.id.value, procForm.tplId.value);
+    if (!t || t.custom || !confirm('この項目の内容を最初の状態に戻しますか？（完了のチェックはそのままです）')) return;
+    upsertTask(t, Object.fromEntries(PROC_FIELDS.map((f) => [f, null])));
+    persist();
+    dialogs.proc.close();
+    render();
+    toast('最初の内容に戻しました');
+  },
+  'unhide-proc': (el) => {
+    const t = findTask(el.dataset.id, el.dataset.tpl);
+    if (!t) return;
+    upsertTask(t, { hidden: false });
+    persist();
+    render();
+  },
   'new-name': () => openName(null),
   'edit-name': (el) => openName(el.dataset.id),
   'delete-name': () => {
@@ -3851,6 +4069,13 @@ document.addEventListener('change', async (e) => {
     else delete state.checks[el.dataset.key];
     persist();
     render();
+  } else if (action === 'task-check') {
+    const t = findTask(el.dataset.id, el.dataset.tpl);
+    if (t && canEdit()) {
+      upsertTask(t, { done: el.checked, doneDate: el.checked ? todayStr() : '' });
+      persist();
+      render();
+    }
   } else if (action === 'vx-done') {
     const rec = state.vaccines.find((x) => x.id === el.dataset.id);
     if (rec) {
@@ -3939,6 +4164,15 @@ document.addEventListener('submit', (e) => {
   }
   if (kind === 'add-child') {
     addChild(form);
+    return;
+  }
+  if (kind === 'proc-dates') {
+    const v = form.retireDate.value;
+    if (v && !parseDate(v)) return;
+    Object.assign(child(), { retireDate: v, updatedAt: Date.now() });
+    persist();
+    render();
+    toast('退職日を保存しました');
     return;
   }
   if (kind === 'surname') {
