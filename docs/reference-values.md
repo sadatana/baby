@@ -46,11 +46,17 @@
 - 日本超音波医学会「胎児超音波計測の新たな基準値の公表（JSUM2025）」 https://www.jsum.or.jp/uploads_files/guideline/shindankijun/taijikeisoku_202603.pdf
 - 東邦大学「日本における新しい推定胎児体重の基準値作成に関する研究」 https://www.toho-u.ac.jp/med/med_research_index/clinical_specimen/kentai_a22069.html
 
-## 2. 出生後の発育曲線（`public/js/who-percentiles.js`）
+## 2. 出生後の発育曲線（`public/js/jp-percentiles.js`）
 
-WHO Child Growth Standards の公式 LMS 表から計算した値です（`scripts/gen-who-percentiles.py`）。
-WHO が公表している値と一致することを確認済みです（男児の体重の中央値: 出生時 3.35kg・12ヶ月 9.65kg・36ヶ月 14.34kg など）。
-日本の母子健康手帳（乳幼児身体発育調査）の曲線とは少し異なります。アプリ内にもその旨を表示しています。
+こども家庭庁「令和5年乳幼児身体発育調査」の調査結果の概要（2024-12-25 公表）の表1〜3（体重・身長・頭囲の 3〜97 パーセンタイル値）を、`scripts/gen-jp-percentiles.py` で PDF から読み取って生成しています。令和7年度からの母子健康手帳の発育曲線は、この調査の値に改定されています。
+
+- 範囲: 体重・身長は出生時〜6歳（6年0〜6月未満）、頭囲は出生時〜2年6〜12月未満
+- 年齢の扱い: 日齢は 日数 ÷ 30.4375 ヶ月、「1〜2月未満」「1年0〜6月未満」などの区間は中央の月齢（1.5ヶ月・15ヶ月）に置き、間は線形補間
+- 照合: 男子の体重の中央値 出生時 3.06kg・1〜2月未満 4.80kg・1年0〜6月未満 9.66kg、女子の身長の中央値 出生時 48.8cm・6年0〜6月未満 114.1cm が表と一致することをテストで確認
+- 以前は WHO Child Growth Standards を使っていました（2026-12-20 に変更）
+
+### 参考
+- こども家庭庁「令和5年乳幼児身体発育調査」 https://www.cfa.go.jp/policies/boshihoken/r5-nyuuyoujityousa
 
 ## 予防接種の時期の目安（`public/js/vaccines.js`）
 
