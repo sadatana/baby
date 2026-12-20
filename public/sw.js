@@ -1,5 +1,5 @@
 // オフラインでも使えるようにアプリ本体をキャッシュする
-const CACHE = 'sukusuku-v8';
+const CACHE = 'sukusuku-v9';
 const ASSETS = [
   './',
   'index.html',
@@ -17,6 +17,7 @@ const ASSETS = [
   'js/sync.js',
   'js/icons.js',
   'js/zip.js',
+  'js/care.js',
   'manifest.webmanifest',
   'icons/icon.svg',
 ];

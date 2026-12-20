@@ -171,6 +171,48 @@
     </form>
   </dialog>
 
+  <dialog id="care-dialog" class="sheet">
+    <form id="care-form" method="dialog">
+      <h2 id="care-title">お世話の記録</h2>
+      <input type="hidden" name="id">
+      <input type="hidden" name="kind">
+      <label><span data-care-start-label>時刻</span>
+        <input type="datetime-local" name="at" required>
+      </label>
+      <label data-care-field="end">終わった時刻（任意）
+        <input type="datetime-local" name="end">
+      </label>
+      <fieldset class="seg-field" data-care-field="method">
+        <legend>授乳</legend>
+        <label><input type="radio" name="method" value="breast"><span>母乳</span></label>
+        <label><input type="radio" name="method" value="bottle"><span>ミルク</span></label>
+      </fieldset>
+      <fieldset class="seg-field" data-care-field="side">
+        <legend>左右</legend>
+        <label><input type="radio" name="side" value="L"><span>左</span></label>
+        <label><input type="radio" name="side" value="R"><span>右</span></label>
+        <label><input type="radio" name="side" value=""><span>指定なし</span></label>
+      </fieldset>
+      <label data-care-field="amount">量 (ml)
+        <input type="number" name="amountMl" min="5" max="400" step="5" inputmode="numeric">
+      </label>
+      <fieldset class="seg-field" data-care-field="diaper">
+        <legend>おむつ</legend>
+        <label><input type="radio" name="diaper" value="pee"><span>おしっこ</span></label>
+        <label><input type="radio" name="diaper" value="poo"><span>うんち</span></label>
+        <label><input type="radio" name="diaper" value="both"><span>両方</span></label>
+      </fieldset>
+      <label>メモ（任意）
+        <input type="text" name="note" maxlength="100" placeholder="例: よく飲んだ、ゆるめ">
+      </label>
+      <div class="actions">
+        <button type="button" class="btn danger edit-only" data-action="care-delete">削除</button>
+        <button type="button" class="btn ghost" data-action="close-dialog">閉じる</button>
+        <button type="submit" class="btn primary edit-only">保存</button>
+      </div>
+    </form>
+  </dialog>
+
   <dialog id="appt" class="sheet">
     <form id="appt-form" method="dialog">
       <h2 id="appt-title">予定</h2>

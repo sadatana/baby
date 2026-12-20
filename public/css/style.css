@@ -967,3 +967,55 @@ body:has(.select-bar) .toast { bottom: calc(var(--tabbar-h) + 80px + env(safe-ar
 .schedule .when.set { color: var(--accent-strong); font-weight: 600; }
 .schedule li.done .when.set { color: var(--muted); font-weight: 400; }
 .schedule .btn { flex-shrink: 0; white-space: nowrap; }
+
+/* ---------- お世話（授乳・おむつ・睡眠） ---------- */
+.care-buttons { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 4px 0 10px; }
+.care-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 12px 4px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--surface);
+  color: var(--accent);
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.care-btn span { font-size: 0.82rem; font-weight: 650; color: var(--text); }
+.care-btn:active { transform: scale(0.97); }
+.care-btn.on { background: var(--accent-soft); border-color: color-mix(in srgb, var(--accent) 40%, transparent); }
+.care-live {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px;
+  margin-bottom: 8px;
+  border-radius: 12px;
+  background: var(--accent-soft);
+  font-weight: 600;
+}
+.care-live span { display: inline-flex; align-items: center; gap: 6px; }
+.care-live .icon { width: 18px; height: 18px; color: var(--accent); }
+.care-live strong { font-variant-numeric: tabular-nums; }
+.milk-row { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+.milk-custom { display: flex; gap: 6px; }
+.milk-custom input { width: 80px; padding: 5px 8px; }
+.care-last { margin: 0; }
+.care-last strong { color: var(--text); }
+.day-nav { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+.day-nav strong { font-size: 1rem; }
+.care-stats small { display: block; font-size: 0.7rem; color: var(--muted); }
+.care-list { list-style: none; padding: 0; margin: 8px 0 0; }
+.care-list li { display: flex; align-items: center; gap: 10px; padding: 9px 0; border-bottom: 1px solid var(--border); }
+.care-list li:last-child { border-bottom: none; }
+.care-time { font-variant-numeric: tabular-nums; color: var(--muted); font-size: 0.85rem; width: 3.2em; }
+.care-kind { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 9px; background: var(--surface-2); color: var(--accent); flex-shrink: 0; }
+.care-kind .icon { width: 16px; height: 16px; }
+.care-kind.sleep { color: #6a6fb0; }
+.care-kind.diaper { color: #b08a3a; }
+.care-body { flex: 1; min-width: 0; font-size: 0.92rem; }
+.care-body small { display: block; }
+.care-list .byline { float: none; }

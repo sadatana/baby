@@ -18,13 +18,18 @@ import * as media from './media.js';
 import * as api from './api.js';
 import { createSyncEngine } from './sync.js';
 import { createZip, safeName, readZip } from './zip.js';
+import {
+  daySummary, activeCare, lastCare, agoLabel, durationLabel, careLabel, localDateStr, MILK_PRESETS,
+} from './care.js';
 import { icon, moodIcon, moodLevel, MOOD_LABELS, hydrateIcons } from './icons.js';
 
 let state = store.load();
 let currentTab = 'home';
 let selectedWeek = null; // 週ごとのガイドで表示中の週
 const ui = {
-  growthView: 'records', // records | guide
+  growthView: 'records', // records | care | guide
+  careDate: null, // お世話の記録で表示する日（null なら今日）
+  milkOpen: false,
   fetalMetric: 'efwG',
   infantMetric: 'weight',
   withFetal: false, // 出生後の体重グラフに妊娠中の推定体重も表示
@@ -46,6 +51,7 @@ const dialogs = {
   birth: document.getElementById('birth'),
   milestone: document.getElementById('milestone'),
   appt: document.getElementById('appt'),
+  care: document.getElementById('care-dialog'),
   children: document.getElementById('children'),
   viewer: document.getElementById('viewer'),
 };
@@ -539,8 +545,13 @@ function renderWarningCard() {
 // ---------- 成長 ----------
 
 function renderGrowth() {
-  const head = segmented('growthView', ui.growthView, [['records', '成長の記録'], ['guide', '週ごとのガイド']]);
+  const born = isBorn(child());
+  if (!born && ui.growthView === 'care') ui.growthView = 'records';
+  const head = segmented('growthView', ui.growthView, [
+    ['records', '成長の記録'], ...(born ? [['care', 'お世話']] : []), ['guide', '週ごとのガイド'],
+  ]);
   if (ui.growthView === 'guide') return head + renderWeeks();
+  if (ui.growthView === 'care') return head + renderCare();
   // 出生後でも、妊娠中の記録を編集するときは健診の記録フォームを表示する
   const fetalForm = !isBorn(child()) || ui.editing?.type === 'fetalRecords';
   return head + (fetalForm ? renderFetal() : renderInfant());
@@ -922,6 +933,189 @@ function renderInfantChart(c, records, fetal) {
       <p class="muted small">発育曲線は一般的な目安です。気になることは健診で医師・保健師に相談してください。</p>
     </section>`;
 }
+
+// ---------- 授乳・おむつ・睡眠（お世話） ----------
+
+const careRecords = () => mine(state.care);
+const careDay = () => ui.careDate || localDateStr(Date.now());
+const hm = (ms) => new Date(ms).toLocaleTimeString('ja-JP', { hour: '2-digit', minute: '2-digit' });
+
+function careIcon(r) {
+  return icon(r.kind === 'sleep' ? 'moon' : r.kind === 'diaper' ? 'drop' : 'bottle');
+}
+
+// お世話のボタンと今日のまとめ（成長タブとホームで使う）
+function careQuickPanel({ compact = false } = {}) {
+  const recs = careRecords();
+  const nursing = activeCare(recs, 'feed');
+  const sleeping = activeCare(recs, 'sleep');
+  const last = lastCare(recs, 'feed');
+  const lastDiaper = lastCare(recs, 'diaper');
+  return `
+    ${nursing ? `<div class="care-live">
+      <span>${icon('bottle')}母乳（${nursing.side === 'L' ? '左' : nursing.side === 'R' ? '右' : ''}）<strong data-live-since="${nursing.at}">0秒</strong></span>
+      <button class="btn primary tiny edit-only" data-action="care-end" data-id="${esc(nursing.id)}">終わり</button>
+    </div>` : ''}
+    ${sleeping ? `<div class="care-live sleep">
+      <span>${icon('moon')}ねんね中 <strong data-live-since="${sleeping.at}">0秒</strong></span>
+      <button class="btn primary tiny edit-only" data-action="care-end" data-id="${esc(sleeping.id)}">起きた</button>
+    </div>` : ''}
+    <div class="care-buttons edit-only">
+      <button class="care-btn" data-action="care-add" data-v="breast-L">${icon('bottle')}<span>母乳 左</span></button>
+      <button class="care-btn" data-action="care-add" data-v="breast-R">${icon('bottle')}<span>母乳 右</span></button>
+      <button class="care-btn ${ui.milkOpen ? 'on' : ''}" data-action="care-add" data-v="bottle" aria-expanded="${ui.milkOpen}">${icon('bottle')}<span>ミルク</span></button>
+      <button class="care-btn" data-action="care-add" data-v="pee">${icon('drop')}<span>おしっこ</span></button>
+      <button class="care-btn" data-action="care-add" data-v="poo">${icon('drop')}<span>うんち</span></button>
+      <button class="care-btn ${sleeping ? 'on' : ''}" data-action="care-add" data-v="sleep">${icon('moon')}<span>${sleeping ? '起きた' : 'ねんね'}</span></button>
+    </div>
+    ${ui.milkOpen ? `<div class="milk-row edit-only">
+      ${MILK_PRESETS.map((ml) => `<button class="pill" data-action="care-milk" data-ml="${ml}">${ml}ml</button>`).join('')}
+      <form data-form="milk" class="milk-custom"><input name="ml" type="number" min="5" max="400" step="5" inputmode="numeric" placeholder="ml" aria-label="ミルクの量 (ml)"><button class="btn primary tiny">記録</button></form>
+    </div>` : ''}
+    ${!compact || last || lastDiaper ? `<p class="care-last muted small">
+      ${last ? `前回の授乳 <strong>${agoLabel(last.at)}</strong>（${hm(last.at)}・${esc(careLabel(last))}）` : 'まだ授乳の記録はありません'}
+      ${lastDiaper ? `<br>前回のおむつ ${agoLabel(lastDiaper.at)}（${hm(lastDiaper.at)}）` : ''}
+    </p>` : ''}`;
+}
+
+function careStats(dateStr) {
+  const s = daySummary(careRecords(), dateStr);
+  return `<div class="stats care-stats">
+    <div><span>授乳</span><strong>${s.feedCount}回</strong><small>${s.bottleMl ? `ミルク ${s.bottleMl}ml` : `母乳 ${s.breastCount}回`}</small></div>
+    <div><span>おむつ</span><strong>${s.diaperCount}回</strong><small>おしっこ ${s.pee}<br>うんち ${s.poo}</small></div>
+    <div><span>ねんね</span><strong>${durationLabel(s.sleepMinutes)}</strong><small>&nbsp;</small></div>
+  </div>`;
+}
+
+function renderCare() {
+  const day = careDay();
+  const todayKey = localDateStr(Date.now());
+  const isToday = day === todayKey;
+  const [y, m, d] = day.split('-').map(Number);
+  const items = careRecords().filter((r) => localDateStr(r.at) === day).sort((a, b) => b.at - a.at);
+  return `
+    ${isToday ? `<section class="card">
+      <h2>${icon('bottle')}お世話の記録</h2>
+      ${careQuickPanel()}
+    </section>` : ''}
+    <section class="card">
+      <div class="day-nav">
+        <button class="icon-btn" data-action="care-day" data-delta="-1" aria-label="前の日">${icon('chevronLeft')}</button>
+        <strong>${isToday ? '今日' : `${m}月${d}日`}<span class="muted small">（${['日', '月', '火', '水', '木', '金', '土'][new Date(y, m - 1, d).getDay()]}）</span></strong>
+        <button class="icon-btn" data-action="care-day" data-delta="1" aria-label="次の日" ${isToday ? 'disabled' : ''}>${icon('chevronRight')}</button>
+      </div>
+      ${careStats(day)}
+      ${items.length ? `<ul class="care-list">
+        ${items.map((r) => `<li>
+          <span class="care-time">${hm(r.at)}</span>
+          <span class="care-kind ${r.kind}">${careIcon(r)}</span>
+          <span class="care-body">${esc(careLabel(r))}${r.note ? `<small class="muted">${esc(r.note)}</small>` : ''}</span>
+          ${byline(r)}
+          <button class="icon-btn small" data-action="care-edit" data-id="${esc(r.id)}" aria-label="開く">${icon('chevronRight')}</button>
+        </li>`).join('')}
+      </ul>` : `<p class="muted small">${isToday ? '上のボタンで記録すると、ここに並びます。' : 'この日の記録はありません。'}</p>`}
+      ${isToday ? '' : '<button class="btn ghost small" data-action="care-day" data-delta="today">今日に戻る</button>'}
+    </section>
+    <p class="muted small center">授乳の間隔や量は赤ちゃんによって違います。気になることは健診や小児科で相談してください。</p>`;
+}
+
+function addCare(rec) {
+  const now = Date.now();
+  store.upsert(state.care, { childId: child().id, at: now, ...rec });
+  persist();
+  render();
+}
+
+function careAction(v) {
+  const recs = careRecords();
+  const now = Date.now();
+  if (v === 'bottle') {
+    ui.milkOpen = !ui.milkOpen;
+    render();
+    return;
+  }
+  if (v === 'breast-L' || v === 'breast-R') {
+    const active = activeCare(recs, 'feed');
+    if (active) store.upsert(state.care, { id: active.id, end: now });
+    addCare({ kind: 'feed', method: 'breast', side: v.slice(-1), end: null });
+    toast(`母乳（${v.endsWith('L') ? '左' : '右'}）を計っています。終わったら「終わり」を押してください`);
+    return;
+  }
+  if (v === 'sleep') {
+    const active = activeCare(recs, 'sleep');
+    if (active) {
+      store.upsert(state.care, { id: active.id, end: now });
+      persist();
+      render();
+      toast(`ねんね ${durationLabel((now - active.at) / 60000)}`);
+    } else {
+      addCare({ kind: 'sleep', end: null });
+      toast('ねんねを記録しています');
+    }
+    return;
+  }
+  addCare({ kind: 'diaper', diaper: v });
+  toast(v === 'pee' ? 'おしっこを記録しました' : 'うんちを記録しました');
+}
+
+const careForm = document.getElementById('care-form');
+const toLocalInput = (ms) => {
+  const d = new Date(ms);
+  const p = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
+};
+
+function openCare(id) {
+  const r = state.care.find((x) => x.id === id);
+  if (!r) return;
+  careForm.reset();
+  careForm.id.value = r.id;
+  careForm.kind.value = r.kind;
+  careForm.at.value = toLocalInput(r.at);
+  careForm.end.value = r.end ? toLocalInput(r.end) : '';
+  careForm.amountMl.value = r.amountMl ?? '';
+  careForm.note.value = r.note || '';
+  const pick = (name, v) => careForm.querySelector(`input[name="${name}"][value="${v ?? ''}"]`)?.click();
+  pick('method', r.method || 'breast');
+  pick('side', r.side || '');
+  pick('diaper', r.diaper || 'pee');
+  showCareFields();
+  document.getElementById('care-title').textContent = { feed: '授乳', diaper: 'おむつ', sleep: 'ねんね' }[r.kind];
+  careForm.querySelectorAll('input').forEach((i) => { i.disabled = !canEdit(); });
+  dialogs.care.showModal();
+}
+
+function showCareFields() {
+  const kind = careForm.kind.value;
+  const bottle = careForm.method.value === 'bottle';
+  const show = { end: kind === 'sleep' || (kind === 'feed' && !bottle), method: kind === 'feed', side: kind === 'feed' && !bottle, amount: kind === 'feed' && bottle, diaper: kind === 'diaper' };
+  careForm.querySelectorAll('[data-care-field]').forEach((el) => { el.hidden = !show[el.dataset.careField]; });
+  careForm.querySelector('[data-care-start-label]').textContent = show.end ? '始めた時刻' : '時刻';
+}
+careForm.addEventListener('change', showCareFields);
+
+careForm.addEventListener('submit', (e) => {
+  e.preventDefault();
+  const at = new Date(careForm.at.value).getTime();
+  const end = careForm.end.value ? new Date(careForm.end.value).getTime() : null;
+  if (!Number.isFinite(at) || (end != null && end < at)) {
+    toast('時刻を確認してください');
+    return;
+  }
+  const kind = careForm.kind.value;
+  const bottle = careForm.method.value === 'bottle';
+  store.upsert(state.care, {
+    id: careForm.id.value,
+    at,
+    end: kind === 'sleep' || (kind === 'feed' && !bottle) ? end : null,
+    ...(kind === 'feed' ? { method: careForm.method.value, side: bottle ? '' : careForm.side.value, amountMl: bottle ? num(careForm.amountMl.value) : null } : {}),
+    ...(kind === 'diaper' ? { diaper: careForm.diaper.value } : {}),
+    note: careForm.note.value.trim(),
+  });
+  persist();
+  dialogs.care.close();
+  render();
+});
 
 // 週ごとのガイド（既存）
 function renderWeeks() {
@@ -1914,7 +2108,7 @@ function deleteChild(id) {
   if (!c || state.children.length < 2) return;
   const counts = ['fetalRecords', 'growthRecords', 'milestones', 'media'].reduce((n, k) => n + state[k].filter((r) => r.childId === id).length, 0);
   if (!confirm(`${c.name || 'この子'}を削除しますか？記録・写真 ${counts} 件もすべて削除され、元に戻せません。`)) return;
-  for (const k of ['fetalRecords', 'growthRecords', 'milestones', 'appointments']) state[k] = state[k].filter((r) => r.childId !== id);
+  for (const k of ['fetalRecords', 'growthRecords', 'milestones', 'appointments', 'care']) state[k] = state[k].filter((r) => r.childId !== id);
   const mediaIds = state.media.filter((m) => m.childId === id).map((m) => m.id);
   state.media = state.media.filter((m) => m.childId !== id);
   mediaIds.forEach((m) => media.deleteFile(m).catch(() => {}));
@@ -2781,6 +2975,37 @@ const ACTIONS = {
     persist();
     render();
   },
+  'care-add': (el) => careAction(el.dataset.v),
+  'care-milk': (el) => {
+    ui.milkOpen = false;
+    addCare({ kind: 'feed', method: 'bottle', amountMl: Number(el.dataset.ml) });
+    toast(`ミルク ${el.dataset.ml}ml を記録しました`);
+  },
+  'care-end': (el) => {
+    const r = state.care.find((x) => x.id === el.dataset.id);
+    if (!r) return;
+    store.upsert(state.care, { id: r.id, end: Date.now() });
+    persist();
+    render();
+    toast(`${r.kind === 'sleep' ? 'ねんね' : '母乳'} ${durationLabel((Date.now() - r.at) / 60000)}`);
+  },
+  'care-edit': (el) => openCare(el.dataset.id),
+  'care-delete': () => {
+    if (!confirm('この記録を削除しますか？')) return;
+    store.remove(state, 'care', careForm.id.value);
+    persist();
+    dialogs.care.close();
+    render();
+  },
+  'care-day': (el) => {
+    if (el.dataset.delta === 'today') ui.careDate = null;
+    else {
+      const [y, m, d] = careDay().split('-').map(Number);
+      const next = localDateStr(new Date(y, m - 1, d + Number(el.dataset.delta)).getTime());
+      ui.careDate = next >= localDateStr(Date.now()) ? null : next;
+    }
+    render();
+  },
   'new-appt': () => openAppt(null),
   'edit-appt': (el) => openAppt(el.dataset.key),
   'delete-appt': () => {
@@ -3038,6 +3263,14 @@ document.addEventListener('submit', (e) => {
   const kind = form.dataset.form;
   if (kind === 'account') {
     submitAccount(form);
+    return;
+  }
+  if (kind === 'milk') {
+    const ml = num(form.ml.value);
+    if (!(ml > 0)) return;
+    ui.milkOpen = false;
+    addCare({ kind: 'feed', method: 'bottle', amountMl: Math.round(ml) });
+    toast(`ミルク ${Math.round(ml)}ml を記録しました`);
     return;
   }
   if (kind === 'add-child') {
