@@ -21,6 +21,7 @@ import { createZip, safeName, readZip } from './zip.js';
 import {
   daySummary, activeCare, lastCare, agoLabel, durationLabel, careLabel, localDateStr, MILK_PRESETS,
 } from './care.js';
+import { VACCINES, vaccineSchedule, nextVaccines, vaccineDoseId } from './vaccines.js';
 import { icon, moodIcon, moodLevel, MOOD_LABELS, hydrateIcons } from './icons.js';
 
 let state = store.load();
@@ -52,6 +53,7 @@ const dialogs = {
   milestone: document.getElementById('milestone'),
   appt: document.getElementById('appt'),
   care: document.getElementById('care-dialog'),
+  vx: document.getElementById('vx-dialog'),
   children: document.getElementById('children'),
   viewer: document.getElementById('viewer'),
 };
@@ -387,6 +389,7 @@ function renderBabyHome() {
     </section>` : ''}
 
     ${nextApptCard(nextScheduled(scheduleRows(), todayStr()))}
+    ${nextVaccineCard()}
 
     ${events.length ? `
     <section class="card">
@@ -432,7 +435,11 @@ function sizeVisual(week) {
 function scheduleRows() {
   const due = dueDate();
   const standard = due && !isBorn(child()) ? checkupSchedule(due) : [];
-  return mergeSchedule(standard, mine(state.appointments), state.checkups);
+  // 予約した予防接種も予定として並べる
+  const vx = mine(state.vaccines).filter((v) => v.plannedDate && !v.skipped).map((v) => ({
+    id: v.id, date: v.plannedDate, time: v.time || '', title: `予防接種 ${v.label}`, note: v.note || '', slot: null, done: !!v.doneDate, vaccine: true,
+  }));
+  return mergeSchedule(standard, [...mine(state.appointments), ...vx], state.checkups);
 }
 
 const rowDate = (r) => (r.date ? parseDate(r.date) : r.estimate);
@@ -472,8 +479,9 @@ function renderSchedule() {
           ${rows.map((r) => {
     const d = rowDate(r);
     const past = formatDate(d) < t;
-    const check = r.slot != null
-      ? `data-action="checkup" data-week="${r.slot}"` : `data-action="appt-done" data-id="${esc(r.appointment.id)}"`;
+    const check = r.slot != null ? `data-action="checkup" data-week="${r.slot}"`
+      : r.appointment?.vaccine ? `data-action="vx-done" data-id="${esc(r.appointment.id)}"`
+        : `data-action="appt-done" data-id="${esc(r.appointment.id)}"`;
     return `<li class="${r.done ? 'done' : ''} ${past && !r.done ? 'past' : ''}">
               <label>
                 <input type="checkbox" ${check} ${r.done ? 'checked' : ''} ${canEdit() || r.slot != null ? '' : 'disabled'} aria-label="${esc(r.title)}を済みにする">
@@ -481,7 +489,9 @@ function renderSchedule() {
                   <small class="${r.date ? 'when set' : 'when muted'}">${shortDateJa(d)}${r.date ? (r.time ? ` ${esc(r.time)}` : '') : 'ごろ'}</small>
                   ${r.note ? `<small class="muted">${esc(r.note)}</small>` : ''}</span>
               </label>
-              <button class="btn ghost tiny edit-only" data-action="edit-appt" data-key="${esc(r.key)}" aria-label="${esc(r.title)}の日付を${r.date ? '変更' : '設定'}">${r.date ? '変更' : '設定'}</button>
+              ${r.appointment?.vaccine
+    ? `<button class="btn ghost tiny edit-only" data-action="edit-vx" data-id="${esc(r.appointment.id)}">変更</button>`
+    : `<button class="btn ghost tiny edit-only" data-action="edit-appt" data-key="${esc(r.key)}" aria-label="${esc(r.title)}の日付を${r.date ? '変更' : '設定'}">${r.date ? '変更' : '設定'}</button>`}
             </li>`;
   }).join('')}
         </ul>` : '<p class="muted">予定はまだありません。</p>'}
@@ -489,6 +499,116 @@ function renderSchedule() {
       </details>
     </section>`;
 }
+
+// ---------- 予防接種 ----------
+
+const VX_STATUS = { done: '済み', planned: '予約', due: '受ける時期', overdue: '時期を過ぎた', upcoming: 'これから', skipped: '受けない' };
+// 今年なら M/D、別の年なら YYYY/M/D
+const mdShort = (ds) => {
+  const [y, m, d] = ds.split('-').map(Number);
+  return y === today().getUTCFullYear() ? `${m}/${d}` : `${y}/${m}/${d}`;
+};
+
+function renderVaccines() {
+  const c = child();
+  if (!isBorn(c)) {
+    return `<section class="card"><details><summary><h2>${icon('shield')}予防接種</h2></summary>
+      <p class="muted small">赤ちゃんが生まれて誕生を登録すると、生年月日から予防接種の時期の目安が表示されます。</p></details></section>`;
+  }
+  const schedule = vaccineSchedule(c, mine(state.vaccines), todayStr());
+  const doneCount = schedule.reduce((n, s) => n + s.doses.filter((d) => d.status === 'done').length, 0);
+  const total = schedule.reduce((n, s) => n + s.doses.filter((d) => !d.optionalDose).length, 0);
+  return `
+    <section class="card">
+      <details open>
+        <summary><h2>${icon('shield')}予防接種 <span class="count">${doneCount}/${total}</span></h2></summary>
+        <p class="muted small">標準的な時期の目安です。実際の時期やワクチンの種類は、自治体の案内とかかりつけ医の指示を優先してください。予約した日を入れると、前日に通知（オンにしている場合）でお知らせします。</p>
+        ${schedule.map((s) => `
+          <div class="vx">
+            <h3>${esc(s.vaccine.name)}${s.vaccine.kind === 'optional' ? '<span class="badge soft">任意</span>' : ''}</h3>
+            ${s.vaccine.note ? `<p class="muted small">${esc(s.vaccine.note)}</p>` : ''}
+            <ul class="vx-doses">
+              ${s.doses.map((d) => `<li class="vx-${d.status}">
+                <span class="vx-label">${esc(d.label)}</span>
+                <span class="vx-when">${d.status === 'done' ? mdShort(d.doneDate)
+    : d.status === 'planned' ? mdShort(d.plannedDate) : `${mdShort(d.from)}〜${mdShort(d.to)}`}</span>
+                <span class="vx-chip">${VX_STATUS[d.status]}</span>
+                <button class="btn ghost tiny edit-only" data-action="edit-vx" data-id="${esc(d.id)}" aria-label="${esc(s.vaccine.name)} ${esc(d.label)}を記録">記録</button>
+              </li>`).join('')}
+            </ul>
+          </div>`).join('')}
+      </details>
+    </section>`;
+}
+
+function nextVaccineCard() {
+  const c = child();
+  if (!isBorn(c)) return '';
+  const next = nextVaccines(vaccineSchedule(c, mine(state.vaccines), todayStr()), 3)
+    .filter((d) => d.status !== 'upcoming' || d.from <= formatDate(addDays(today(), 45)));
+  if (!next.length) return '';
+  return `
+    <section class="card link-card" data-action="goto-tab" data-tab="lists">
+      <h3>${icon('shield')}次の予防接種</h3>
+      <ul class="plain">
+        ${next.map((d) => `<li><strong>${esc(d.vaccine.name)} ${esc(d.label)}</strong>
+          <span class="muted small">${d.status === 'planned' ? `${mdShort(d.plannedDate)} 予約済み` : `目安 ${mdShort(d.from)}〜${mdShort(d.to)}`}${d.status === 'overdue' ? '（時期を過ぎています）' : ''}</span></li>`).join('')}
+      </ul>
+    </section>`;
+}
+
+const vxForm = document.getElementById('vx-form');
+
+function findDose(id) {
+  const c = child();
+  for (const v of VACCINES) {
+    for (let i = 0; i < v.doses.length; i++) if (vaccineDoseId(c.id, v.id, i) === id) return { v, i };
+  }
+  return null;
+}
+
+function openVaccine(id) {
+  const f = findDose(id);
+  if (!f) return;
+  const rec = state.vaccines.find((x) => x.id === id) || {};
+  const row = vaccineSchedule(child(), mine(state.vaccines), todayStr()).find((s) => s.vaccine.id === f.v.id).doses[f.i];
+  vxForm.reset();
+  vxForm.vaccineId.value = f.v.id;
+  vxForm.dose.value = f.i;
+  vxForm.plannedDate.value = rec.plannedDate || '';
+  vxForm.time.value = rec.time || '';
+  vxForm.doneDate.value = rec.doneDate || '';
+  vxForm.note.value = rec.note || '';
+  vxForm.skipped.checked = !!rec.skipped;
+  document.getElementById('vx-title').textContent = `${f.v.name} ${f.v.doses[f.i].label}`;
+  document.getElementById('vx-hint').textContent = `目安: ${formatDateJa(parseDate(row.from))}〜${formatDateJa(parseDate(row.to))}${row.note ? `（${row.note}）` : ''}`;
+  vxForm.querySelectorAll('input').forEach((i) => { i.disabled = !canEdit(); });
+  dialogs.vx.showModal();
+}
+
+vxForm.addEventListener('submit', (e) => {
+  e.preventDefault();
+  const c = child();
+  const v = VACCINES.find((x) => x.id === vxForm.vaccineId.value);
+  const i = Number(vxForm.dose.value);
+  const id = vaccineDoseId(c.id, v.id, i);
+  store.upsert(state.vaccines, {
+    id,
+    childId: c.id,
+    vaccineId: v.id,
+    dose: i,
+    label: `${v.name} ${v.doses[i].label}`,
+    plannedDate: vxForm.plannedDate.value || '',
+    time: vxForm.time.value || '',
+    doneDate: vxForm.doneDate.value || '',
+    note: vxForm.note.value.trim(),
+    skipped: vxForm.skipped.checked,
+  });
+  persist();
+  dialogs.vx.close();
+  render();
+  toast('予防接種を記録しました');
+});
 
 const apptForm = document.getElementById('appt-form');
 
@@ -1725,6 +1845,7 @@ function renderLists() {
 
   return `
     ${renderSchedule()}
+    ${renderVaccines()}
 
     <section class="card">
       <details>
@@ -2108,7 +2229,7 @@ function deleteChild(id) {
   if (!c || state.children.length < 2) return;
   const counts = ['fetalRecords', 'growthRecords', 'milestones', 'media'].reduce((n, k) => n + state[k].filter((r) => r.childId === id).length, 0);
   if (!confirm(`${c.name || 'この子'}を削除しますか？記録・写真 ${counts} 件もすべて削除され、元に戻せません。`)) return;
-  for (const k of ['fetalRecords', 'growthRecords', 'milestones', 'appointments', 'care']) state[k] = state[k].filter((r) => r.childId !== id);
+  for (const k of ['fetalRecords', 'growthRecords', 'milestones', 'appointments', 'care', 'vaccines']) state[k] = state[k].filter((r) => r.childId !== id);
   const mediaIds = state.media.filter((m) => m.childId === id).map((m) => m.id);
   state.media = state.media.filter((m) => m.childId !== id);
   mediaIds.forEach((m) => media.deleteFile(m).catch(() => {}));
@@ -3006,6 +3127,7 @@ const ACTIONS = {
     }
     render();
   },
+  'edit-vx': (el) => openVaccine(el.dataset.id),
   'new-appt': () => openAppt(null),
   'edit-appt': (el) => openAppt(el.dataset.key),
   'delete-appt': () => {
@@ -3195,6 +3317,13 @@ document.addEventListener('change', async (e) => {
     else delete state.checks[el.dataset.key];
     persist();
     render();
+  } else if (action === 'vx-done') {
+    const rec = state.vaccines.find((x) => x.id === el.dataset.id);
+    if (rec) {
+      store.upsert(state.vaccines, { id: rec.id, doneDate: el.checked ? (rec.plannedDate || todayStr()) : '' });
+      persist();
+      render();
+    }
   } else if (action === 'appt-done') {
     store.upsert(state.appointments, { id: el.dataset.id, done: el.checked });
     persist();

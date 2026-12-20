@@ -213,6 +213,34 @@
     </form>
   </dialog>
 
+  <dialog id="vx-dialog" class="sheet">
+    <form id="vx-form" method="dialog">
+      <h2 id="vx-title">予防接種</h2>
+      <input type="hidden" name="vaccineId">
+      <input type="hidden" name="dose">
+      <p class="muted small" id="vx-hint"></p>
+      <div class="row2">
+        <label>予約した日
+          <input type="date" name="plannedDate">
+        </label>
+        <label>時間（任意）
+          <input type="time" name="time">
+        </label>
+      </div>
+      <label>受けた日
+        <input type="date" name="doneDate">
+      </label>
+      <label>メモ（任意）
+        <input type="text" name="note" maxlength="100" placeholder="病院、ワクチンの種類など">
+      </label>
+      <label class="toggle"><input type="checkbox" name="skipped"> この回は受けない（不要・別のワクチンにしたなど）</label>
+      <div class="actions">
+        <button type="button" class="btn ghost" data-action="close-dialog">閉じる</button>
+        <button type="submit" class="btn primary edit-only">保存</button>
+      </div>
+    </form>
+  </dialog>
+
   <dialog id="appt" class="sheet">
     <form id="appt-form" method="dialog">
       <h2 id="appt-title">予定</h2>

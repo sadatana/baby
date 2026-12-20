@@ -35,6 +35,7 @@ export function defaultState() {
     fetalRecords: [], // { efwG, bpdMm, flMm, acMm, crlMm, fhrBpm, note, photoIds }
     growthRecords: [], // { heightCm, weightKg, headCm, chestCm, note, photoIds }
     milestones: [], // { templateId, title, note, photoIds }
+    vaccines: [], // 予防接種 { id: vaccineDoseId, vaccineId, dose, label, plannedDate, time, doneDate, skipped, note }（vaccines.js）
     care: [], // 授乳・おむつ・睡眠 { kind, at, end?, method?, side?, amountMl?, diaper?, note? }（care.js）
     appointments: [], // 健診・通院の予定 { title, time: 'HH:MM'|'', note, slot: 妊婦健診の週|null, done }
     media: [], // { id, childId, takenAt: 'YYYY-MM-DD', caption, width, height, createdAt, updatedAt }
@@ -83,6 +84,7 @@ export function mergeState(raw) {
     milestones: arr(raw.milestones),
     appointments: arr(raw.appointments),
     care: arr(raw.care),
+    vaccines: arr(raw.vaccines),
     media: arr(raw.media),
     deleted: arr(raw.deleted),
     weights: withIds(raw.weights),

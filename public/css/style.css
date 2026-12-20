@@ -1019,3 +1019,22 @@ body:has(.select-bar) .toast { bottom: calc(var(--tabbar-h) + 80px + env(safe-ar
 .care-body { flex: 1; min-width: 0; font-size: 0.92rem; }
 .care-body small { display: block; }
 .care-list .byline { float: none; }
+
+/* ---------- 予防接種 ---------- */
+.vx { padding: 10px 0; border-bottom: 1px solid var(--border); }
+.vx:last-child { border-bottom: none; }
+.vx h3 { margin: 0 0 4px; font-size: 0.95rem; }
+.vx p { margin: 0 0 6px; }
+.badge.soft { background: var(--surface-2); color: var(--muted); margin-left: 6px; }
+.vx-doses { list-style: none; padding: 0; margin: 0; }
+.vx-doses li { display: grid; grid-template-columns: auto 1fr auto auto; align-items: center; gap: 8px; padding: 5px 0; font-size: 0.88rem; }
+.vx-label { font-weight: 600; white-space: nowrap; min-width: 4.2em; }
+.vx-when { text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; font-size: 0.8rem; }
+.vx-chip { font-size: 0.7rem; font-weight: 650; padding: 1px 8px; border-radius: 999px; background: var(--surface-2); color: var(--muted); white-space: nowrap; }
+.vx-done .vx-chip { background: var(--accent-soft); color: var(--accent-strong); }
+.vx-done .vx-label { color: var(--muted); }
+.vx-planned .vx-chip { background: var(--accent); color: var(--on-accent); }
+.vx-due .vx-chip { background: var(--warn-bg); color: var(--warn); }
+.vx-overdue .vx-chip { background: var(--danger-soft); color: var(--danger); }
+.vx-skipped { opacity: 0.55; }
+body[data-role="viewer"] .vx-doses li { grid-template-columns: auto 1fr auto; }
