@@ -28,6 +28,7 @@ import {
   FOOD_GROUPS, foodGroupServings, MEAL_PLAN, STAGE_TIPS, FOOD_CAUTIONS, NUTRITION_SOURCES,
 } from './nutrition.js';
 import { GEAR_PHASES, GEAR_CATEGORIES, GEAR_STATUS, gearCategory, gearSummary, gearHighlights, parsePrice, formatYen } from './gear.js';
+import { qrSvg } from './qrcode.js';
 import { icon, moodIcon, moodLevel, MOOD_LABELS, hydrateIcons } from './icons.js';
 
 let state = store.load();
@@ -1173,7 +1174,7 @@ function renderInfantChart(c, records, fetal) {
       ${bandText ? `<p class="small">最新の記録は ${esc(bandText)} パーセンタイルの間です。</p>` : ''}
       ${!sex ? '<p class="muted small">性別を登録すると、男女別の発育曲線（標準の範囲）を重ねて表示できます。</p>'
         : !hasStd ? '<p class="muted small">この期間の標準値はありません。記録した値だけを表示しています。</p>'
-          : `<p class="muted small">標準値: ${esc(INFANT_SOURCE)}（0〜3歳）。日本の母子健康手帳の発育曲線とは少し異なります。</p>`}
+          : `<p class="muted small">標準値: ${esc(INFANT_SOURCE)}${key === 'head' ? '。頭囲の標準値は2歳半すぎまでです。' : ''}</p>`}
       <p class="muted small">発育曲線は一般的な目安です。気になることは健診で医師・保健師に相談してください。</p>
     </section>`;
 }
@@ -2931,6 +2932,10 @@ async function renderFamilySection() {
     ${lastLink ? `<div class="link-box">
       <p class="small"><strong>${esc(lastLink.label)}</strong></p>
       <input readonly value="${esc(lastLink.url)}" aria-label="リンク">
+      ${lastLink.qr ? `<figure class="qr-box">
+        ${qrSvg(lastLink.url, { label: 'リンクのQRコード' })}
+        <figcaption class="small muted">${esc(lastLink.qr)}</figcaption>
+      </figure>` : ''}
       <div class="actions wrap">
         <button type="button" class="btn ghost tiny" data-action="copy-link">コピー</button>
         ${navigator.share ? '<button type="button" class="btn ghost tiny" data-action="share-link">LINE などで送る</button>' : ''}
@@ -3267,7 +3272,11 @@ const FAMILY_ACTIONS = {
     const role = document.querySelector('#family-section [name="inviteRole"]').value;
     try {
       const { token } = await api.createInvite(account().groupId, role);
-      lastLink = { label: `招待リンク（${ROLE_LABELS[role]}・7日間有効・1人だけ使えます）`, url: linkUrl('invite', token) };
+      lastLink = {
+        label: `招待リンク（${ROLE_LABELS[role]}・7日間有効・1人だけ使えます）`,
+        url: linkUrl('invite', token),
+        qr: 'そばにいる家族は、スマホのカメラでこのQRコードを読み取るだけで参加できます',
+      };
       renderFamilySection();
     } catch (e) {
       toast(errorMessage(e));
@@ -3276,7 +3285,11 @@ const FAMILY_ACTIONS = {
   'device-link': async () => {
     try {
       const { token } = await api.deviceLink();
-      lastLink = { label: '別の端末でこのリンクを開いてください（15分間有効）', url: linkUrl('link', token) };
+      lastLink = {
+        label: '別の端末でこのリンクを開いてください（15分間有効）',
+        url: linkUrl('link', token),
+        qr: 'ログインしたい端末のカメラで読み取っても開けます',
+      };
       renderFamilySection();
     } catch (e) {
       toast(errorMessage(e));
@@ -3285,7 +3298,11 @@ const FAMILY_ACTIONS = {
   'member-relogin': async (el) => {
     try {
       const { token } = await api.reloginLink(account().groupId, el.dataset.uid);
-      lastLink = { label: `${memberName(el.dataset.uid)}さん用の再ログイン用リンク（24時間有効）`, url: linkUrl('link', token) };
+      lastLink = {
+        label: `${memberName(el.dataset.uid)}さん用の再ログイン用リンク（24時間有効）`,
+        url: linkUrl('link', token),
+        qr: '本人の新しい端末のカメラで読み取っても開けます',
+      };
       renderFamilySection();
     } catch (e) {
       toast(errorMessage(e));
