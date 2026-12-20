@@ -1,5 +1,5 @@
 // オフラインでも使えるようにアプリ本体をキャッシュする
-const CACHE = 'sukusuku-v14';
+const CACHE = 'sukusuku-v15';
 const ASSETS = [
   './',
   'index.html',
@@ -10,7 +10,7 @@ const ASSETS = [
   'js/store.js',
   'js/growth.js',
   'js/standards.js',
-  'js/who-percentiles.js',
+  'js/jp-percentiles.js',
   'js/charts.js',
   'js/media.js',
   'js/api.js',

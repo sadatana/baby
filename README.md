@@ -71,9 +71,9 @@
 ### 成長曲線の標準値
 
 - 胎児の推定体重: 日本産科婦人科学会「胎児体重の妊娠週数ごとの基準値」（`js/standards.js`）
-- 出生後の発育曲線（0〜3歳、男女別、3〜97パーセンタイル）: WHO Child Growth Standards（`js/who-percentiles.js`）
-  - `scripts/gen-who-percentiles.py` で WHO 公式の LMS 表から月ごとのパーセンタイル値を生成しています
-  - 日本の母子健康手帳（乳幼児身体発育調査）の曲線とは少し異なります。同じ形式の表を `js/standards.js` の `INFANT_PERCENTILES` に設定すれば差し替えられます
+- 出生後の発育曲線（男女別、3〜97パーセンタイル）: こども家庭庁「令和5年乳幼児身体発育調査」（`js/jp-percentiles.js`）
+  - 令和7年度からの母子健康手帳の発育曲線と同じ調査の値です。体重・身長は 0〜6歳、頭囲は 0〜2歳半すぎ
+  - `scripts/gen-jp-percentiles.py` で、調査結果の概要（PDF）の表1〜3から生成しています
 
 ## 使い方（開発）
 
@@ -103,7 +103,7 @@ public/               画面（静的ファイル）
   js/pregnancy.js       週数・予定日・健診・陣痛などの計算ロジック
   js/growth.js          月齢・タイムライン・できごとテンプレート・写真の撮影日（EXIF）
   js/standards.js       成長曲線の標準値と補間
-  js/who-percentiles.js WHO 発育基準のパーセンタイル値（自動生成）
+  js/jp-percentiles.js  乳幼児身体発育調査のパーセンタイル値（自動生成）
   js/charts.js          SVG グラフ
   js/media.js           写真の縮小と IndexedDB への保存
   js/data.js            週ごとの情報、チェックリストなどのコンテンツ
