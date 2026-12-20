@@ -16,6 +16,8 @@ export function newChild(fields = {}) {
     dueDate: '',
     birthDate: '',
     sex: '', // 'male' | 'female' | ''
+    surname: '', // 名字と読み（名前の候補をフルネームで見るため）
+    surnameReading: '',
     birth: { lengthCm: null, weightG: null, headCm: null, chestCm: null },
     createdAt: now,
     updatedAt: now,
@@ -35,6 +37,7 @@ export function defaultState() {
     fetalRecords: [], // { efwG, bpdMm, flMm, acMm, crlMm, fhrBpm, note, photoIds }
     growthRecords: [], // { heightCm, weightKg, headCm, chestCm, note, photoIds }
     milestones: [], // { templateId, title, note, photoIds }
+    names: [], // 名前の候補 { id, childId, kanji, reading, gender, status, rating, meaning, proposer, note }（names.js）
     gear: [], // ベビー用品の候補 { id, category, name, maker, price, rating, status, link, features, note }（gear.js）
     vaccines: [], // 予防接種 { id: vaccineDoseId, vaccineId, dose, label, plannedDate, time, doneDate, skipped, note }（vaccines.js）
     care: [], // 授乳・おむつ・睡眠 { kind, at, end?, method?, side?, amountMl?, diaper?, note? }（care.js）
@@ -87,6 +90,7 @@ export function mergeState(raw) {
     care: arr(raw.care),
     vaccines: arr(raw.vaccines),
     gear: arr(raw.gear),
+    names: arr(raw.names),
     media: arr(raw.media),
     deleted: arr(raw.deleted),
     weights: withIds(raw.weights),
