@@ -657,6 +657,8 @@ route('POST', '/api/groups/:gid/sync', async (ctx) => {
   // 新しく追加された記録を家族に通知する（更新・削除は通知しない）
   const added = writes.filter((w) => !w.deleting && NOTIFY_LABELS[w.c.type] && !w.existed);
   if (added.length) ctx.background.push(notifyFamily(ctx, gid, user, added.map((w) => w.c.type)));
+  // 陣痛のお知らせ（本人がオンにしている場合だけ）
+  if (writes.some((w) => w.c.type === 'contraction' && !w.deleting && !w.existed)) ctx.background.push(laborAlert(ctx, gid, user));
   return json({ results });
 });
 
@@ -722,6 +724,59 @@ export async function sendReminders(env, now = Date.now()) {
     }));
   }
   return sent;
+}
+
+// 陣痛: 計測を始めたとき（3時間ぶりの1回目）と、間隔が10分以内になったときに家族へ知らせる
+const LABOR_WINDOW = 3 * 3600 * 1000;
+export function laborStage(starts) {
+  // starts: 直近 3 時間の開始時刻（昇順）。最後が今回追加されたもの
+  if (starts.length === 1) return 'start';
+  const within10 = (arr) => {
+    const recent = arr.slice(-5);
+    if (recent.length < 4) return false;
+    return (recent[recent.length - 1] - recent[0]) / (recent.length - 1) <= 10 * 60 * 1000;
+  };
+  return within10(starts) && !within10(starts.slice(0, -1)) ? 'ten' : null;
+}
+
+async function laborAlert(ctx, gid, user) {
+  const share = (await shareSettings(ctx, gid)).get(user.id);
+  if (!share?.laborAlert) return;
+  const { results } = await ctx.db.prepare(
+    `SELECT json_extract(data, '$.start') AS start FROM records
+     WHERE group_id = ? AND type = 'contraction' AND owner_id = ? AND deleted_at IS NULL
+       AND json_extract(data, '$.start') >= ? ORDER BY start`,
+  ).bind(gid, user.id, ctx.now - LABOR_WINDOW).all();
+  const stage = laborStage(results.map((r) => Number(r.start)).filter(Number.isFinite));
+  if (!stage) return;
+  // 同じ段階の通知は 3 時間に 1 回まで
+  const key = `labor:${gid}:${user.id}:${stage}`;
+  const memo = await ctx.db.prepare('SELECT value FROM app_settings WHERE key = ?').bind(key).first();
+  if (memo && ctx.now - Number(memo.value) < LABOR_WINDOW) return;
+  await ctx.db.prepare('INSERT INTO app_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value')
+    .bind(key, String(ctx.now)).run();
+  const { results: subs } = await ctx.db.prepare(
+    `SELECT p.endpoint, p.p256dh, p.auth FROM push_subscriptions p
+     JOIN memberships m ON m.user_id = p.user_id AND m.group_id = ?
+     WHERE p.user_id != ?`,
+  ).bind(gid, user.id).all();
+  if (!subs.length) return;
+  const keys = await vapidKeys(ctx);
+  const payload = {
+    title: 'すくすくノート',
+    body: stage === 'start'
+      ? `${user.displayName}さんが陣痛の計測を始めました`
+      : `${user.displayName}さんの陣痛の間隔が10分以内になりました`,
+    url: '/#mom',
+    tag: `labor-${gid}-${user.id}`,
+    urgent: true,
+  };
+  const subject = pushSubject(ctx);
+  // 大事なお知らせなので、通常の 10 分の間引きはしない
+  await Promise.all(subs.map(async (s) => {
+    const r = await sendPush(s, payload, keys, subject, ctx.env.PUSH_FETCH || fetch);
+    if (r === 'gone') await ctx.db.prepare('DELETE FROM push_subscriptions WHERE endpoint = ?').bind(s.endpoint).run();
+  }));
 }
 
 async function notifyFamily(ctx, gid, author, types) {

@@ -1038,3 +1038,5 @@ body:has(.select-bar) .toast { bottom: calc(var(--tabbar-h) + 80px + env(safe-ar
 .vx-overdue .vx-chip { background: var(--danger-soft); color: var(--danger); }
 .vx-skipped { opacity: 0.55; }
 body[data-role="viewer"] .vx-doses li { grid-template-columns: auto 1fr auto; }
+.accent-note { color: var(--accent-strong); background: var(--accent-soft); border-radius: var(--radius-sm); padding: 8px 12px; }
+.share-card h3.sub { font-size: 0.85rem; margin-top: 14px; }

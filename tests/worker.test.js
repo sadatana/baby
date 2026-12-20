@@ -411,3 +411,42 @@ test('reminders: the day before an appointment or planned vaccination, family me
   await worker.scheduled({ scheduledTime: Date.parse('2026-12-22T00:00:00Z') }, env, null);
   assert.equal(sent.length, 0);
 });
+
+test('labor alert: family is told when timing starts and when contractions are 10 minutes apart (opt-in)', async () => {
+  const { mom, gid, join } = await family();
+  const papa = await join('viewer', 'パパ');
+  const sent = [];
+  env.PUSH_FETCH = async (url, init) => {
+    sent.push({ url, init });
+    return new Response(null, { status: 201 });
+  };
+  const sub = await fakeBrowserSubscription();
+  await papa.call('POST', '/api/push/subscribe', { endpoint: sub.endpoint, keys: sub.keys });
+  const t0 = Date.now() - 60 * 60 * 1000;
+  const c = (i, minutes) => change('contraction', `c${i}`, { id: `c${i}`, start: t0 + minutes * 60 * 1000, end: t0 + minutes * 60 * 1000 + 45000 });
+
+  // オフのときは送らない
+  await mom.sync(gid, [c(0, -200)]);
+  assert.equal(sent.length, 0);
+
+  await mom.sync(gid, [change('share', mom.id, { id: mom.id, laborAlert: true })]);
+  await mom.sync(gid, [c(1, 0)]);
+  assert.equal(sent.length, 1);
+  let payload = JSON.parse(await decrypt(sent[0].init.body, sub));
+  assert.equal(payload.body, 'ママさんが陣痛の計測を始めました');
+  assert.equal(sent[0].init.headers.Urgency, 'high');
+
+  await mom.sync(gid, [c(2, 15)]);
+  await mom.sync(gid, [c(3, 25)]);
+  assert.equal(sent.length, 1);
+  await mom.sync(gid, [c(4, 33)]); // 平均 11 分
+  assert.equal(sent.length, 1);
+  await mom.sync(gid, [c(5, 40)]); // 直近 5 回の平均 10 分 → お知らせ
+  assert.equal(sent.length, 2);
+  payload = JSON.parse(await decrypt(sent[1].init.body, sub));
+  assert.equal(payload.body, 'ママさんの陣痛の間隔が10分以内になりました');
+  // 続けて記録しても、同じお知らせは繰り返さない
+  await mom.sync(gid, [c(6, 47)]);
+  await mom.sync(gid, [c(7, 54)]);
+  assert.equal(sent.length, 2);
+});

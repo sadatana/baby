@@ -1656,6 +1656,9 @@ function renderShareCard() {
         ${item('weight', '体重')}
         ${item('journal', '日記（「自分だけ」にした日記は共有されません）')}
         ${item('labor', '陣痛・胎動の記録')}
+        <h3 class="sub">陣痛のお知らせ</h3>
+        ${item('laborAlert', '陣痛タイマーで計測を始めたときと、間隔が10分以内になったときに家族へ通知する')}
+        <p class="muted small">家族が「設定」で通知をオンにしている端末に届きます。病院への連絡は、産院の指示に沿ってご自身でも行ってください。</p>
       </details>
     </section>`;
 }
@@ -1693,6 +1696,9 @@ function renderTools(readOnly) {
       <h2>${icon('timer')}陣痛タイマー</h2>
       ${readOnly ? (active ? '<p class="alert">いま陣痛を計測中です</p>' : '') : `
       <p class="muted small">痛みが始まったら「開始」、おさまったら「終了」をタップ。間隔（開始〜次の開始）と持続時間を記録します。</p>
+      ${account() ? (state.shares.find((x) => x.id === account().userId)?.laborAlert
+    ? '<p class="small accent-note">陣痛のお知らせ: オン（計測を始めたときと、間隔が10分以内になったときに家族へ通知します）</p>'
+    : '<p class="muted small">家族グループの画面上部「家族への共有」で、陣痛のお知らせをオンにできます。</p>') : ''}
       <button class="big-btn ${active ? 'stop' : ''}" data-action="toggle-contraction">
         ${active ? '陣痛おさまった（終了）' : '陣痛きた（開始）'}
       </button>`}
@@ -3335,11 +3341,12 @@ document.addEventListener('change', async (e) => {
     render();
   } else if (action === 'share-toggle' && account()) {
     const me = account().userId;
-    const cur = state.shares.find((x) => x.id === me) || { weight: false, journal: false, labor: false };
+    const cur = state.shares.find((x) => x.id === me) || { weight: false, journal: false, labor: false, laborAlert: false };
     store.upsert(state.shares, { ...cur, id: me, [el.dataset.key]: el.checked });
     persist();
     render();
-    toast(el.checked ? '家族に共有しました' : '共有をやめました');
+    if (el.dataset.key === 'laborAlert') toast(el.checked ? '陣痛のお知らせをオンにしました' : '陣痛のお知らせをオフにしました');
+    else toast(el.checked ? '家族に共有しました' : '共有をやめました');
   } else if (action === 'push-toggle') {
     el.disabled = true;
     await setPush(el.checked);
