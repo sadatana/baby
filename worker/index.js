@@ -20,7 +20,7 @@ const ROLES = ['admin', 'editor', 'viewer'];
 
 // 記録の種類
 // care（授乳・おむつ・睡眠）は回数が多いため通知しない
-const BABY_TYPES = new Set(['child', 'fetal', 'growth', 'milestone', 'media', 'appointment', 'care', 'vaccine', 'gear', 'name']);
+const BABY_TYPES = new Set(['child', 'fetal', 'growth', 'milestone', 'media', 'appointment', 'care', 'vaccine', 'gear', 'name', 'task']);
 const MOM_TYPES = { weight: 'weight', journal: 'journal', contraction: 'labor', kick: 'labor' }; // 種類 → 共有設定の項目
 const SOCIAL_TYPES = new Set(['reaction', 'comment']);
 const SELF_TYPES = new Set(['prefs', 'share']); // id = 本人のユーザー ID

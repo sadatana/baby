@@ -1202,3 +1202,42 @@ dialog.sheet[open] { animation: sheet-in 0.24s cubic-bezier(0.2, 0.8, 0.2, 1); }
 .meal-examples { margin: 0; padding-left: 1.2em; font-size: 0.88rem; }
 .meal-examples li { margin-bottom: 3px; }
 .nutrition-sources { margin: 4px 4px 16px; line-height: 1.6; }
+
+/* ---------- 手続き・お金のチェックリスト ---------- */
+.proc-summary .prep-bar { display: block; margin: 8px 0 4px; }
+.proc-dates { display: grid; grid-template-columns: 1fr 1fr auto; gap: 8px; align-items: end; margin: 10px 0 4px; }
+.proc-dates label { margin: 0; font-size: 0.78rem; color: var(--muted); min-width: 0; }
+.proc-dates input { width: 100%; }
+.proc-dates .btn { margin-bottom: 2px; }
+.proc-next { margin: 10px 0 12px; padding: 10px 12px; border-radius: var(--radius-sm); background: var(--surface-2); }
+.proc-next h3 { margin: 0 0 6px; font-size: 0.85rem; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.proc-next ul { list-style: none; margin: 0; padding: 0; }
+.proc-next li button { display: flex; gap: 10px; width: 100%; text-align: left; padding: 5px 0; font-size: 0.88rem; }
+.proc-next-date { font-weight: 700; white-space: nowrap; font-variant-numeric: tabular-nums; min-width: 6.8em; }
+.proc-list { list-style: none; margin: 0; padding: 0; }
+.proc-item { border-bottom: 1px solid var(--border); padding: 10px 0; }
+.proc-item:last-child { border-bottom: none; }
+.proc-check { display: flex; gap: 12px; align-items: flex-start; cursor: pointer; }
+.proc-check input { width: 20px; height: 20px; flex-shrink: 0; margin-top: 2px; accent-color: var(--accent); }
+.proc-title { font-weight: 600; }
+.proc-item.done .proc-title { text-decoration: line-through; color: var(--muted); }
+.proc-body { padding-left: 32px; }
+.proc-body p { margin: 4px 0; }
+.proc-due { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+.proc-due svg { width: 14px; height: 14px; flex-shrink: 0; }
+.proc-chip { display: inline-block; font-size: 0.7rem; font-weight: 700; padding: 1px 8px; border-radius: 999px; background: var(--surface-2); color: var(--muted); }
+.proc-chip.overdue { background: var(--danger-soft); color: var(--danger); }
+.proc-chip.soon { background: var(--warn-bg); color: var(--warn); }
+.proc-chip.open { background: var(--accent-soft); color: var(--accent-strong); }
+.proc-item.proc-overdue { box-shadow: inset 3px 0 0 var(--danger); padding-left: 8px; }
+.proc-hint { display: flex; gap: 6px; align-items: flex-start; font-size: 0.8rem; padding: 6px 8px; border-radius: var(--radius-sm); background: var(--surface-2); }
+.proc-hint svg { width: 15px; height: 15px; flex-shrink: 0; margin-top: 2px; }
+.proc-hint.ok { background: var(--accent-soft); color: var(--accent-strong); }
+.proc-hint.warn { background: var(--warn-bg); color: var(--warn); }
+.proc-actions { display: flex; gap: 14px; align-items: center; font-size: 0.82rem; margin-top: 4px; }
+dialog label.inline-check { display: flex; align-items: center; gap: 8px; color: var(--text); align-self: center; }
+dialog label.inline-check input { width: 20px; height: 20px; margin: 0; accent-color: var(--accent); }
+@media (max-width: 380px) {
+  .proc-dates { grid-template-columns: 1fr 1fr; }
+  .proc-dates .btn { grid-column: span 2; }
+}

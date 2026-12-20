@@ -451,7 +451,7 @@ test('labor alert: family is told when timing starts and when contractions are 1
   assert.equal(sent.length, 2);
 });
 
-test('new shared record types (care, vaccine, gear, name) follow baby-record permissions', async () => {
+test('new shared record types (care, vaccine, gear, name, task) follow baby-record permissions', async () => {
   const { mom, gid, join } = await family();
   const papa = await join('editor', 'パパ');
   const grandma = await join('viewer', 'ばあば');
@@ -460,12 +460,13 @@ test('new shared record types (care, vaccine, gear, name) follow baby-record per
     change('vaccine', 'vx.c1.bcg.0', { id: 'vx.c1.bcg.0', plannedDate: '2027-03-01' }),
     change('gear', 'g1', { id: 'g1', category: 'stroller', name: 'X', status: 'candidate' }),
     change('name', 'n1', { id: 'n1', kanji: '陽翔', reading: 'はると', status: 'candidate' }),
+    change('task', 'pt.c1.birth-reg', { id: 'pt.c1.birth-reg', childId: 'c1', tplId: 'birth-reg', done: true }),
   ];
   const ok = await papa.sync(gid, recs);
-  assert.deepEqual(ok.body.results.map((r) => r.status), ['ok', 'ok', 'ok', 'ok']);
+  assert.deepEqual(ok.body.results.map((r) => r.status), ['ok', 'ok', 'ok', 'ok', 'ok']);
   const denied = await grandma.sync(gid, [change('gear', 'g2', { id: 'g2', name: 'Y' })]);
   assert.equal(denied.body.results[0].status, 'forbidden');
   const got = await grandma.call('GET', `/api/groups/${gid}/sync?since=0`);
   const types = new Set(got.body.records.map((c) => c.type));
-  for (const t of ['care', 'vaccine', 'gear', 'name']) assert.ok(types.has(t), t);
+  for (const t of ['care', 'vaccine', 'gear', 'name', 'task']) assert.ok(types.has(t), t);
 });
