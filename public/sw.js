@@ -21,6 +21,7 @@ const ASSETS = [
   'js/vaccines.js',
   'js/memories.js',
   'js/gear.js',
+  'js/qrcode.js',
   'manifest.webmanifest',
   'icons/icon.svg',
 ];
