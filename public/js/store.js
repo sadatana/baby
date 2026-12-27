@@ -18,6 +18,7 @@ export function newChild(fields = {}) {
     sex: '', // 'male' | 'female' | ''
     surname: '', // 名字と読み（名前の候補をフルネームで見るため）
     surnameReading: '',
+    momWork: '', // ママの働き方 'leave'（産休・育休）| 'retire'（出産前に退職）。空なら leave
     retireDate: '', // ママの退職日（手続きリストの期限の目安を計算するため）
     birth: { lengthCm: null, weightG: null, headCm: null, chestCm: null },
     createdAt: now,

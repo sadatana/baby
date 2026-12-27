@@ -1,4 +1,5 @@
 // 妊娠・出産の手続きとお金のチェックリスト（横浜市在住向けのひな形 + 家族が自由に編集・追加できる項目）
+//   - ママの働き方（産休・育休をとる／出産前に退職する）で、表示する項目と説明が変わる（plan・variants）
 //   - ひな形（PROC_TEMPLATE）は id を持ち、編集・完了・非表示は record（type: task）に保存して上書きする
 //   - 家族が追加した項目は custom: true の record
 //   - 期限の目安は「出産予定日」「生まれた日（まだなら予定日）」「ママの退職日」からの日数で計算する
@@ -8,7 +9,7 @@ import { parseDate, formatDate, addDays, diffDays } from './pregnancy.js';
 
 export const PROC_GROUPS = [
   { id: 'pregnancy', label: '妊娠中（横浜市）' },
-  { id: 'retire', label: 'ママの退職の前後' },
+  { id: 'retire', label: 'ママの退職の前後', labels: { leave: 'ママの勤務先（産休・育休）' } },
   { id: 'payment', label: '出産費用（カード払い）と還付・助成金' },
   { id: 'birth', label: '生まれてすぐ（14日以内）' },
   { id: 'postpartum', label: '産後〜1年' },
@@ -16,6 +17,14 @@ export const PROC_GROUPS = [
   { id: 'tax', label: '税金（翌年の確定申告）' },
   { id: 'other', label: 'そのほか' },
 ];
+
+// ママの働き方
+export const PROC_PLANS = [
+  ['leave', '産休・育休'],
+  ['retire', '出産前に退職'],
+];
+export const planOf = (child) => (child?.momWork === 'retire' ? 'retire' : 'leave');
+export const groupLabel = (g, plan) => g.labels?.[plan] || g.label;
 
 export const PROC_BASES = {
   due: '出産予定日',
@@ -29,6 +38,8 @@ const Y = 'https://www.city.yokohama.lg.jp/kosodate-kyoiku/oyakokenko';
  * ひな形。
  *   when: { base: 'due'|'birth'|'retire', days, kind: 'by'(までに)|'from'(から) }
  *   legacy: 以前の手続きリストの項目名（チェック済みを引き継ぐ）
+ *   plan: その働き方のときだけ表示する（なければ両方）
+ *   variants: { leave: {...} } 働き方ごとに差し替える内容
  */
 export const PROC_TEMPLATE = [
   // ---- 妊娠中（横浜市） ----
@@ -65,32 +76,52 @@ export const PROC_TEMPLATE = [
   { id: 'class', group: 'pregnancy', title: '両親教室・母親教室の申し込み', where: '区役所・産院',
     note: '沐浴や抱っこの練習、区の支援の紹介があります。パパも参加できます。' },
 
+  // ---- ママの勤務先（産休・育休） ----
+  { id: 'leave-report', plan: 'leave', group: 'retire', title: '勤務先に妊娠を報告し、産休・育休の予定を伝える', where: '勤務先',
+    note: '通院の時間の確保や時差通勤などの「母性健康管理措置」を使えます。医師の指導は「母健連絡カード」で勤務先に伝えられます。',
+    legacy: '勤務先への妊娠の報告' },
+  { id: 'maternity-leave', plan: 'leave', group: 'retire', title: '産前休業の申し出（予定日の6週間前から休めます）', where: '勤務先',
+    when: { base: 'due', days: -42, kind: 'by' },
+    note: '産前休業は予定日の6週間前（多胎は14週間前）から、本人が申し出れば取れます。産後8週間は働けません（6週を過ぎて医師が認めれば復帰も可）。最終出勤日と引き継ぎを早めに相談しましょう。',
+    legacy: '産前休業の申請' },
+  { id: 'leave-premium', plan: 'leave', group: 'retire', title: '産休・育休中の社会保険料の免除', where: '勤務先（年金事務所・健保へ申し出）',
+    amount: '健康保険・厚生年金の保険料が免除',
+    note: '手続きは通常、勤務先が行います。免除された期間も保険料を納めたものとして扱われ、将来の年金は減りません。' },
+  { id: 'mom-childcare-leave', plan: 'leave', group: 'retire', title: 'ママの育児休業の申し出（とる場合）', where: '勤務先',
+    when: { base: 'birth', days: 27, kind: 'by' }, deadline: '育休開始（産後57日目）の1か月前まで',
+    note: '産後休業が終わった翌日から育休に入るのが一般的です。終わりの日（子どもの1歳の誕生日の前日まで。保育園に入れないときは最長2歳まで延長）も伝えます。' },
+  { id: 'mom-childcare-benefit', plan: 'leave', group: 'retire', title: 'ママの育児休業給付金・出生後休業支援給付金（育休をとる場合）', where: '勤務先を通じてハローワーク',
+    amount: '休業前の賃金の67%（181日目から50%）',
+    note: '手続きは通常、勤務先が行います（2か月ごとに支給）。パパも生後8週以内に14日以上育休をとると、ママにも最大28日分、13%が上乗せされます（ママは出生後16週以内の育休が対象）。' },
+  { id: 'leave-resident-tax', plan: 'leave', group: 'retire', title: '育休中の住民税の払い方を確認', where: '勤務先・区役所',
+    note: '住民税は前の年の収入にかかるため、育休中も請求があります。給与から引けない間は、納付書で払う（普通徴収）か、復帰後にまとめて引くかを勤務先に確認しましょう。' },
+
   // ---- ママの退職の前後 ----
-  { id: 'tell-work', group: 'retire', title: '勤務先に妊娠と退職日を伝え、最終出勤日を相談', where: '勤務先',
+  { id: 'tell-work', plan: 'retire', group: 'retire', title: '勤務先に妊娠と退職日を伝え、最終出勤日を相談', where: '勤務先',
     note: '退職日を予定日の42日前以降にして、その日を休み（有給など）にすると、退職後も出産手当金を受けられる場合があります。',
     legacy: '勤務先への妊娠の報告' },
-  { id: 'sickpay-check', group: 'retire', title: '退職後も出産手当金を受けられるか確認', where: '勤務先の健康保険（健保組合・協会けんぽ）',
+  { id: 'sickpay-check', plan: 'retire', group: 'retire', title: '退職後も出産手当金を受けられるか確認', where: '勤務先の健康保険（健保組合・協会けんぽ）',
     check: 'sickpay', when: { base: 'retire', days: 0, kind: 'by' },
     note: '条件: 退職日まで健康保険に続けて1年以上加入／退職日が産前42日（多胎は98日）の期間に入っている／退職日に出勤していない。国民健康保険には出産手当金はありません。' },
-  { id: 'lump-choice', group: 'retire', title: '出産育児一時金をどちらの保険から受けるか決める', where: '元の勤務先の健保 または パパの健保',
+  { id: 'lump-choice', plan: 'retire', group: 'retire', title: '出産育児一時金をどちらの保険から受けるか決める', where: '元の勤務先の健保 または パパの健保',
     check: 'lumpsum',
     note: '退職まで1年以上加入していて、退職後6か月以内の出産なら、元の健保から受けられます（付加給付がある健保組合も）。パパの扶養に入っていればパパの健保の「家族出産育児一時金」も選べます。受け取れるのはどちらか一方です。' },
-  { id: 'retire-docs', group: 'retire', title: '退職時の書類を受け取る', where: '勤務先',
+  { id: 'retire-docs', plan: 'retire', group: 'retire', title: '退職時の書類を受け取る', where: '勤務先',
     when: { base: 'retire', days: 14, kind: 'by' },
     note: '離職票（失業給付の延長に必要）、源泉徴収票、健康保険の資格喪失証明書、基礎年金番号が分かるもの。' },
-  { id: 'health-ins', group: 'retire', title: '退職後の健康保険の手続き', where: 'パパの勤務先（扶養）／区役所保険年金課（国保）／元の健保（任意継続）',
+  { id: 'health-ins', plan: 'retire', group: 'retire', title: '退職後の健康保険の手続き', where: 'パパの勤務先（扶養）／区役所保険年金課（国保）／元の健保（任意継続）',
     when: { base: 'retire', days: 14, kind: 'by' },
     note: 'パパの扶養: 年収の見込みが130万円未満（失業給付を日額3,612円以上で受け取る間は外れます）。国保は14日以内、任意継続は退職翌日から20日以内に申請。' },
-  { id: 'pension', group: 'retire', title: '国民年金の切り替え', where: 'パパの勤務先（第3号）／区役所保険年金課（第1号）',
+  { id: 'pension', plan: 'retire', group: 'retire', title: '国民年金の切り替え', where: 'パパの勤務先（第3号）／区役所保険年金課（第1号）',
     when: { base: 'retire', days: 14, kind: 'by' },
     note: 'パパの扶養なら第3号被保険者（保険料の負担なし）。扶養に入らない場合は第1号で、自分で保険料を納めます。' },
-  { id: 'exempt', group: 'retire', title: '国民年金・国保の産前産後の保険料免除（第1号・国保の場合）', where: '区役所保険年金課',
+  { id: 'exempt', plan: 'retire', group: 'retire', title: '国民年金・国保の産前産後の保険料免除（第1号・国保の場合）', where: '区役所保険年金課',
     when: { base: 'due', days: -183, kind: 'from' },
     note: '出産予定月の前月から4か月分（多胎は3か月前から6か月分）の保険料が免除になります。予定日の6か月前から届け出できます。パパの扶養に入る場合は不要。' },
-  { id: 'unemployment', group: 'retire', title: '失業給付（基本手当）の受給期間の延長申請', where: 'ハローワーク（郵送・代理も可）',
+  { id: 'unemployment', plan: 'retire', group: 'retire', title: '失業給付（基本手当）の受給期間の延長申請', where: 'ハローワーク（郵送・代理も可）',
     when: { base: 'retire', days: 31, kind: 'from' },
     note: '妊娠・出産・育児ですぐ働けない間は、受給期間を最長4年まで延ばせます。退職の翌日から30日を過ぎたら申請できます。離職票・母子健康手帳などが必要。' },
-  { id: 'resident-tax', group: 'retire', title: '住民税の支払い方法を確認', where: '勤務先・区役所',
+  { id: 'resident-tax', plan: 'retire', group: 'retire', title: '住民税の支払い方法を確認', where: '勤務先・区役所',
     note: '1〜4月の退職は、5月分までの残りを最後の給与からまとめて差し引くのが原則です。6月からの新年度分は納付書で払います。' },
 
   // ---- 出産費用（カード払い）と還付・助成金 ----
@@ -120,7 +151,11 @@ export const PROC_TEMPLATE = [
     amount: '休んだ日数×日額の約3分の2', when: { base: 'birth', days: 57, kind: 'from' },
     deadline: '休んだ日ごとに翌日から2年以内',
     note: '産前42日〜産後56日のうち働かなかった日が対象。産後56日を過ぎてからまとめて申請するのが一般的です。医師・助産師の証明が必要。',
-    legacy: '出産手当金の申請' },
+    legacy: '出産手当金の申請',
+    variants: { leave: {
+      title: '出産手当金の申請', where: '勤務先の健康保険（多くは勤務先を通じて申請）',
+      note: '産前42日（多胎は98日）〜産後56日の休んだ日が対象です。給与が出ない日に支給されます（給与が少ない日は差額）。産後56日を過ぎてからまとめて申請するのが一般的で、医師・助産師の証明と勤務先の証明が必要。',
+    } } },
 
   // ---- 生まれてすぐ ----
   { id: 'birth-reg', group: 'birth', title: '出生届', where: '区役所戸籍課',
@@ -160,7 +195,13 @@ export const PROC_TEMPLATE = [
     note: '生後4か月までに訪問員が来ます。支援給付（2回目）の案内もあります。' },
   { id: 'aftercare', group: 'postpartum', title: '産後母子ケア（宿泊・日帰り・訪問）の利用（必要なら）', where: '区役所こども家庭支援課',
     note: '体調や育児に不安があるとき、助産所などで休みながら授乳・育児の相談ができます。' },
-  { id: 'unemployment-start', group: 'postpartum', title: '働けるようになったら失業給付の受給手続き', where: 'ハローワーク',
+  { id: 'nursery', plan: 'leave', group: 'postpartum', title: '保育園の入園申し込み', where: '区役所こども家庭支援課（原則オンライン申請）',
+    deadline: '4月入所の一次申請は前の年の秋',
+    note: '復職したい時期から逆算して申し込みます。4月入所は前の年の秋に一次申請、年が明けて二次申請があります。見学は早めに。入れなかったときの「保留通知」は育休の延長に使います。',
+    url: 'https://www.city.yokohama.lg.jp/kosodate-kyoiku/hoiku-yoji/shisetsu/riyou/hoikuriyou/' },
+  { id: 'return-work', plan: 'leave', group: 'postpartum', title: '復職の準備（復帰日・時短勤務・育休延長の確認）', where: '勤務先',
+    note: '復帰日の相談、3歳までの短時間勤務、保育園に入れなかった場合の育休延長（申し出は延長の2週間前まで）を確認しましょう。' },
+  { id: 'unemployment-start', plan: 'retire', group: 'postpartum', title: '働けるようになったら失業給付の受給手続き', where: 'ハローワーク',
     note: '延長した受給期間の中で、求職の申し込みをして受給します。受給中はパパの扶養の条件に注意。' },
 
   // ---- パパの勤務先 ----
@@ -170,11 +211,17 @@ export const PROC_TEMPLATE = [
   { id: 'papa-benefit', group: 'papa', title: '育児休業給付金・出生後休業支援給付金', where: '勤務先を通じてハローワーク',
     amount: '休業前の賃金の67%＋13%',
     note: '生後8週以内に14日以上育休をとると、出生後休業支援給付金（13%）が上乗せされます。ママが働いていない場合はパパだけの育休でも対象です。手続きは通常、勤務先が行います。',
-    legacy: '育児休業給付金の申請' },
+    legacy: '育児休業給付金の申請',
+    variants: { leave: {
+      note: '生後8週以内に14日以上育休をとり、ママも育休をとると、出生後休業支援給付金（13%、最大28日分）が上乗せされます（ママは産後休業中なので、ママの育休より先でも対象）。手続きは通常、勤務先が行います。',
+    } } },
   { id: 'papa-dependents', group: 'papa', title: '扶養の追加（ママ・赤ちゃん）と家族手当・出産祝い金', where: 'パパの勤務先',
     note: '家族手当や、勤務先・健保組合・共済会の出産祝い金がないかも確認しましょう。' },
   { id: 'papa-yearend', group: 'papa', title: '年末調整で配偶者控除・扶養を申告', where: 'パパの勤務先',
-    note: 'ママが退職した年の所得が少なければ、パパの配偶者控除（配偶者特別控除）を受けられます。' },
+    note: 'ママが退職した年の所得が少なければ、パパの配偶者控除（配偶者特別控除）を受けられます。',
+    variants: { leave: {
+      note: '出産手当金・育児休業給付金は非課税なので、ママの給与収入が少ない年は、パパが配偶者控除（配偶者特別控除）を受けられることがあります。',
+    } } },
 
   // ---- 税金 ----
   { id: 'receipts', group: 'tax', title: '医療費の領収書・通院の交通費をまとめておく', where: '自宅',
@@ -183,13 +230,18 @@ export const PROC_TEMPLATE = [
     deadline: '出産した年の翌年3月15日まで（還付申告は5年以内）',
     note: '家族の医療費から、出産育児一時金・保険金などで補てんされた額を引き、10万円（所得200万円未満は所得の5%）を超えた分が控除されます。所得の高い人がまとめて申告すると有利。横浜市の出産費用助成金の扱いは税務署で確認を。',
     legacy: '医療費控除（該当する場合）' },
-  { id: 'mama-tax', group: 'tax', title: 'ママの退職した年の確定申告（還付）', where: '税務署・e-Tax',
+  { id: 'mama-tax', plan: 'retire', group: 'tax', title: 'ママの退職した年の確定申告（還付）', where: '税務署・e-Tax',
     deadline: '翌年1月から5年以内',
     note: '年の途中で退職して再就職しないと年末調整がないため、確定申告で源泉徴収された所得税が戻ることがあります。源泉徴収票が必要。' },
 ];
 
 const tplById = new Map(PROC_TEMPLATE.map((t) => [t.id, t]));
-export const procTemplate = (id) => tplById.get(id);
+// 働き方に合わせた内容のひな形
+export function procTemplate(id, plan = 'leave') {
+  const t = tplById.get(id);
+  return t && t.variants?.[plan] ? { ...t, ...t.variants[plan] } : t;
+}
+export const inPlan = (t, plan) => !t.plan || t.plan === plan;
 
 // 編集できる項目
 export const PROC_FIELDS = ['title', 'group', 'where', 'amount', 'deadline', 'note', 'url', 'date'];
@@ -220,8 +272,11 @@ export function buildTasks(child, records = [], checks = {}) {
     if (r.tplId && tplById.has(r.tplId)) byTpl.set(r.tplId, r);
     else if (r.custom) custom.push(r);
   }
+  const plan = planOf(child);
   const out = [];
-  for (const t of PROC_TEMPLATE) {
+  for (const base of PROC_TEMPLATE) {
+    if (!inPlan(base, plan)) continue;
+    const t = procTemplate(base.id, plan);
     const r = byTpl.get(t.id);
     const edited = !!r && PROC_FIELDS.some((f) => r[f] != null && r[f] !== (t[f] ?? ''));
     const item = {
@@ -234,7 +289,7 @@ export function buildTasks(child, records = [], checks = {}) {
       doneDate: r?.doneDate || '',
       when: t.when || null,
       check: t.check || null,
-      order: PROC_TEMPLATE.indexOf(t),
+      order: PROC_TEMPLATE.indexOf(base),
     };
     for (const f of PROC_FIELDS) item[f] = r?.[f] != null ? r[f] : (t[f] ?? '');
     out.push(item);

@@ -1,11 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  PROC_TEMPLATE, PROC_GROUPS, buildTasks, taskStatus, procProgress, upcomingTasks, retireChecks, taskRecordId, sortByDue,
+  PROC_TEMPLATE, PROC_GROUPS, procTemplate, inPlan, buildTasks, taskStatus, procProgress, upcomingTasks, retireChecks, taskRecordId, sortByDue,
 } from '../public/js/procedures.js';
 import { parseDate } from '../public/js/pregnancy.js';
 
-const child = { id: 'c1', dueDate: '2027-03-20', birthDate: '', retireDate: '2027-01-31' };
+const child = { id: 'c1', dueDate: '2027-03-20', birthDate: '', retireDate: '2027-01-31', momWork: 'retire' };
+const leaveChild = { id: 'c1', dueDate: '2027-03-20', birthDate: '' };
 
 test('template ids are unique and every item belongs to a known group', () => {
   const ids = PROC_TEMPLATE.map((t) => t.id);
@@ -57,7 +58,7 @@ test('records override template text, done state and visibility; custom items ar
   assert.equal(get('x1').group, 'papa');
   assert.equal(get('x2').group, 'other');
   const p = procProgress(tasks);
-  assert.equal(p.total, PROC_TEMPLATE.length - 1 + 2);
+  assert.equal(p.total, PROC_TEMPLATE.filter((t) => inPlan(t, 'retire')).length - 1 + 2);
   assert.equal(p.done, 1);
 });
 
@@ -93,4 +94,24 @@ test('retirement checks for sickness/maternity allowance and the birth lump sum'
   assert.deepEqual(retireChecks(child).lumpsum, { ok: true, until: '2027-07-31' });
   assert.equal(retireChecks({ ...child, dueDate: '2027-09-01' }).lumpsum.ok, false);
   assert.deepEqual(retireChecks({ ...child, retireDate: '' }), {});
+});
+
+test('the maternity-leave plan (default) swaps retirement items for leave items', () => {
+  const leave = buildTasks(leaveChild);
+  const ids = new Set(leave.map((t) => t.tplId));
+  for (const id of ['maternity-leave', 'leave-premium', 'mom-childcare-leave', 'nursery']) assert.ok(ids.has(id), id);
+  for (const id of ['unemployment', 'retire-docs', 'health-ins', 'lump-choice', 'sickpay-check']) assert.ok(!ids.has(id), id);
+  // 共通の項目は残り、説明が働き方に合わせて変わる
+  const sick = leave.find((t) => t.tplId === 'sickpay');
+  assert.match(sick.where, /勤務先/);
+  assert.ok(!sick.edited);
+  assert.notEqual(procTemplate('sickpay', 'leave').note, procTemplate('sickpay', 'retire').note);
+  // 産前休業は予定日の6週間前
+  assert.equal(leave.find((t) => t.tplId === 'maternity-leave').due.toISOString().slice(0, 10), '2027-02-06');
+  // 退職の項目の記録（チェック・編集）は残るが、産休のときは表示しない
+  const rec = [{ id: 'pt.c1.unemployment', tplId: 'unemployment', done: true }];
+  assert.ok(!buildTasks(leaveChild, rec).some((t) => t.tplId === 'unemployment'));
+  assert.ok(buildTasks(child, rec).find((t) => t.tplId === 'unemployment').done);
+  // 以前の「勤務先への妊娠の報告」のチェックは、どちらの働き方でも引き継ぐ
+  assert.ok(buildTasks(leaveChild, [], { 'proc:勤務先への妊娠の報告': true }).find((t) => t.tplId === 'leave-report').done);
 });
