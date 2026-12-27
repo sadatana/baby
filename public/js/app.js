@@ -5,7 +5,7 @@ import {
 } from './pregnancy.js';
 import { weekInfo, HOSPITAL_BAG, FOOD_NOTES, WARNING_SIGNS } from './data.js';
 import {
-  PROC_GROUPS, PROC_BASES, PROC_FIELDS, procTemplate, buildTasks, taskStatus, procProgress, upcomingTasks, sortByDue, retireChecks,
+  PROC_GROUPS, PROC_PLANS, PROC_BASES, PROC_FIELDS, planOf, groupLabel, procTemplate, buildTasks, taskStatus, procProgress, upcomingTasks, sortByDue, retireChecks,
 } from './procedures.js';
 import {
   uuid, ageOf, formatAge, isBorn, periodOf, gestAtBirth, MILESTONE_TEMPLATES, milestoneTemplate, photoMonthOf, photoMonthLabel,
@@ -2087,7 +2087,6 @@ function renderLists() {
 
 const childTasks = () => buildTasks(child(), mine(state.tasks), state.checks);
 const shortDate = (d) => `${d.getUTCFullYear()}/${d.getUTCMonth() + 1}/${d.getUTCDate()}`;
-const procGroupLabel = Object.fromEntries(PROC_GROUPS.map((g) => [g.id, g.label]));
 
 function dueText(t) {
   if (!t.due) {
@@ -2151,6 +2150,7 @@ function procItem(t, on) {
 
 function renderProcedures() {
   const c = child();
+  const plan = planOf(c);
   const on = today();
   const all = childTasks();
   const visible = all.filter((t) => !t.hidden);
@@ -2162,18 +2162,23 @@ function renderProcedures() {
 
   const groups = ui.procSort === 'due'
     ? [{ id: 'all', label: '期限の近い順', items: sortByDue(visible) }]
-    : PROC_GROUPS.map((g) => ({ ...g, items: visible.filter((t) => t.group === g.id) })).filter((g) => g.items.length);
+    : PROC_GROUPS.map((g) => ({ ...g, label: groupLabel(g, plan), items: visible.filter((t) => t.group === g.id) })).filter((g) => g.items.length);
 
   return `
     <section class="card proc-summary">
       <h2>${icon('document')}手続き・お金のチェックリスト <span class="count">${prog.done}/${prog.total}</span></h2>
       <span class="prep-bar"><span style="width:${pct}%"></span></span>
-      <form data-form="proc-dates" class="proc-dates">
-        <label>出産予定日<input type="date" name="dueDate" value="${esc(c.dueDate || '')}" disabled></label>
+      <div class="proc-dates">
+        <label>出産予定日<input type="date" value="${esc(c.dueDate || '')}" disabled></label>
+        <label>ママの働き方<select data-action="proc-plan" ${canEdit() ? '' : 'disabled'}>
+          ${PROC_PLANS.map(([v, l]) => `<option value="${v}" ${v === plan ? 'selected' : ''}>${l}</option>`).join('')}
+        </select></label>
+      </div>
+      ${plan === 'retire' ? `<form data-form="proc-dates" class="proc-dates">
         <label>ママの退職日<input type="date" name="retireDate" value="${esc(c.retireDate || '')}" ${canEdit() ? '' : 'disabled'}></label>
         <button class="btn ghost small edit-only">保存</button>
-      </form>
-      <p class="muted small">横浜市在住で、ママが退職し、出産費用をクレジットカードで払う（直接支払制度を使わない）場合の流れです。期限は予定日・生まれた日・退職日から計算した目安です（予定日は設定から変えられます）。項目は家族で自由に編集・追加・非表示にできます。</p>
+      </form>` : ''}
+      <p class="muted small">横浜市在住で、${plan === 'retire' ? 'ママが出産前に退職し' : 'ママが産休・育休をとり'}、出産費用をクレジットカードで払う（直接支払制度を使わない）場合の流れです。期限は予定日・生まれた日${plan === 'retire' ? '・退職日' : ''}から計算した目安です（予定日は設定から変えられます）。働き方を変えると、それに合った項目に切り替わります（チェックや編集した内容は残ります）。項目は家族で自由に編集・追加・非表示にできます。</p>
       ${next.length ? `<div class="proc-next"><h3>${icon('alert')}次の期限${overdue ? `<span class="proc-chip overdue">期限切れ ${overdue}件</span>` : ''}</h3>
         <ul>${next.map((t) => `<li><button class="linkish-plain" data-action="edit-proc" data-id="${esc(t.id)}" data-tpl="${esc(t.tplId || '')}">
           <span class="proc-next-date">${esc(shortDate(t.due))}${t.dueKind === 'from' ? '〜' : ''}</span><span>${esc(t.title)}</span></button></li>`).join('')}</ul></div>` : ''}
@@ -2220,13 +2225,13 @@ function openProc(id, tplId) {
   procForm.id.value = t?.id || '';
   procForm.tplId.value = t?.tplId || '';
   const groupSel = procForm.group;
-  groupSel.innerHTML = PROC_GROUPS.map((g) => `<option value="${g.id}">${esc(g.label)}</option>`).join('');
+  groupSel.innerHTML = PROC_GROUPS.map((g) => `<option value="${g.id}">${esc(groupLabel(g, planOf(child())))}</option>`).join('');
   for (const f of PROC_FIELDS) if (procForm[f]) procForm[f].value = t?.[f] || '';
   if (!t) groupSel.value = 'other';
   procForm.done.checked = !!t?.done;
   procForm.doneDate.value = t?.doneDate || '';
   document.getElementById('proc-title').textContent = t ? (canEdit() ? '項目を編集' : '項目の詳細') : '項目を追加';
-  const tpl = t?.tplId ? procTemplate(t.tplId) : null;
+  const tpl = t?.tplId ? procTemplate(t.tplId, planOf(child())) : null;
   document.getElementById('proc-due-hint').textContent = t?.when
     ? `空欄なら${PROC_BASES[t.when.base]}から計算します${t.due && !t.date ? `（今は ${shortDate(t.due)}${t.dueKind === 'from' ? 'から' : 'まで'}）` : ''}`
     : '';
@@ -2265,7 +2270,7 @@ procForm.addEventListener('submit', (e) => {
     upsertTask(t, { ...values, ...status });
   } else {
     // ひな形と同じ値は保存しない（null ならひな形の内容を表示する）
-    const tpl = procTemplate(t.tplId);
+    const tpl = procTemplate(t.tplId, planOf(child()));
     const fields = {};
     for (const f of PROC_FIELDS) fields[f] = values[f] === (tpl[f] ?? '') ? null : values[f];
     upsertTask(t, { ...fields, ...status });
@@ -4069,6 +4074,13 @@ document.addEventListener('change', async (e) => {
     else delete state.checks[el.dataset.key];
     persist();
     render();
+  } else if (action === 'proc-plan') {
+    if (canEdit()) {
+      Object.assign(child(), { momWork: el.value === 'retire' ? 'retire' : 'leave', updatedAt: Date.now() });
+      persist();
+      render();
+      toast(el.value === 'retire' ? '退職する場合の項目に切り替えました' : '産休・育休をとる場合の項目に切り替えました');
+    }
   } else if (action === 'task-check') {
     const t = findTask(el.dataset.id, el.dataset.tpl);
     if (t && canEdit()) {
